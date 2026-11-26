@@ -127,6 +127,34 @@ describe('reduce', () => {
   });
 });
 
+describe('reduce rejects malformed events', () => {
+  const good = (): Event => ({ id: 'G1', ts: 1, device: 'D', user: 'U', op: 'put', type: 'tx', key: 'T1', data: { amount: 1 } });
+  const bad: [string, Partial<Event>][] = [
+    ['type __proto__', { type: '__proto__' as never, key: 'polluted' }],
+    ['type constructor', { type: 'constructor' as never, key: 'polluted' }],
+    ['type unknown', { type: 'nope' as never }],
+    ['key __proto__', { key: '__proto__' }],
+    ['key constructor', { key: 'constructor' }],
+    ['key prototype', { key: 'prototype' }],
+    ['key empty', { key: '' }],
+    ['key non-string', { key: 5 as never }],
+    ['op unknown', { op: 'zap' as never }],
+    ['ts NaN', { ts: NaN }],
+    ['ts Infinity', { ts: Infinity }],
+  ];
+  for (const [name, over] of bad) {
+    it('ignores ' + name, () => {
+      const e = { ...good(), id: 'B1', data: { polluted: 'yes', amount: 9 }, ...over } as Event;
+      const s = reduce([good(), e]);
+      expect(s).toEqual(reduce([good()]));
+      expect(({} as Record<string, unknown>).polluted).toBeUndefined();
+      expect(Object.getPrototypeOf(s.tx)).toBe(Object.prototype);
+      expect(Object.getPrototypeOf(Object)).toBe(Function.prototype);
+      expect((Object as unknown as Record<string, unknown>).polluted).toBeUndefined();
+    });
+  }
+});
+
 describe('defaultCategories', () => {
   it('has 15 entries in en and tr', () => {
     for (const l of ['en', 'tr'] as const) {
