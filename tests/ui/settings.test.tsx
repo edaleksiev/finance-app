@@ -97,6 +97,22 @@ describe('people access', () => {
     expect(await screen.findByText(/will get access after they join/)).toBeTruthy();
     expect(inv.userId).toBeTruthy();
   });
+
+  it('a space created on People gets the default categories', async () => {
+    await open(admin, '#/people');
+    await screen.findByRole('heading', { name: 'People' });
+    const before = new Set(admin.keyring.spaceIds());
+    const form = screen.getByRole('heading', { name: 'Create space' }).closest('section')!;
+    fireEvent.input(within(form).getByLabelText('Space name'), { target: { value: 'Space 2' } });
+    fireEvent.click(within(form).getByLabelText('EUR'));
+    fireEvent.click(within(form).getByRole('button', { name: 'Create' }));
+    expect(await screen.findByText('Space created.', {}, { timeout: 8000 })).toBeTruthy();
+    const id = admin.keyring.spaceIds().find((x) => !before.has(x))!;
+    expect(id).toBeTruthy();
+    const names = Object.values(getState().engine!.state(id).category).map((c) => c.name);
+    expect(names).toContain('Groceries');
+    expect(names).toContain('Uncategorized');
+  });
 });
 
 describe('settings', () => {

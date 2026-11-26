@@ -7,7 +7,7 @@ import { DecryptError, exportKey, generateKey, importKey, importRawAesKey, open,
 import { generateKeyPair, openFrom, sealTo } from '../crypto/ecdh';
 import { deriveKey, newSalt, PBKDF2_ITERATIONS } from '../crypto/kdf';
 import { newRecovery, normalizePhrase, recoveryKey } from '../crypto/recovery';
-import type { ID, InviteRec, SpaceMeta, SpaceState, UserRec } from '../domain/types';
+import type { Category, ID, InviteRec, SpaceMeta, SpaceState, UserRec } from '../domain/types';
 import { MemoryCache } from '../storage/cache';
 import { RemoteError, type RemoteStore } from '../storage/remote';
 import { SyncEngine, type Keyring, type SyncStatus } from '../sync/engine';
@@ -703,6 +703,8 @@ export async function createSpace(
     baseCurrency: Currency;
     periodStartDay: number;
     memberIds: ID[];
+    /** recorded in the new space together with its meta (same push) */
+    categories?: Omit<Category, 'id'>[];
   },
 ): Promise<{ spaceId: ID; pendingMembers: ID[]; mismatchedMembers: ID[] }> {
   assertAdmin(s);
@@ -734,6 +736,9 @@ export async function createSpace(
     op: 'put', type: 'meta', key: id,
     data: { name, kind: draft.kind, currencies: [...draft.currencies], baseCurrency: draft.baseCurrency, periodStartDay: draft.periodStartDay, members } satisfies Omit<SpaceMeta, 'id'>,
   });
+  for (const c of draft.categories ?? []) {
+    await eng.record(id, { op: 'put', type: 'category', key: newId(), data: { ...c } });
+  }
   for (const m of memberIds) {
     const prev = Array.isArray(users[m].spaceIds) ? users[m].spaceIds : [];
     await eng.record(adminSpaceId, { op: 'patch', type: 'user', key: m, data: { spaceIds: [...prev.filter((x) => x !== id), id] } });

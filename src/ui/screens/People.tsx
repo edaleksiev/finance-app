@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'preact/hooks';
 import type { Currency } from '../../core/money';
+import { defaultCategories } from '../../domain/defaults';
 import type { ID } from '../../domain/types';
 import { t } from '../../i18n';
 import { createInvite, createSpace } from '../../vault/vault';
@@ -99,6 +100,7 @@ export function People() {
     const r = await spaceTask.run(async () => {
       const res = await createSpace(session!, {
         name: spaceName.trim(), kind, currencies, baseCurrency: currencies[0], periodStartDay: day, memberIds: members,
+        categories: defaultCategories(app.settings.lang),
       });
       await engine!.syncOnce();
       await app.refreshGrants();

@@ -662,3 +662,16 @@ describe('signed grants', () => {
     expect(m.keyFile.grantMac).toBe(acc.session.keyFile.grantMac);
   });
 });
+
+describe('createSpace categories', () => {
+  it('records the given categories in the new space together with its meta', async () => {
+    const { session } = await setup();
+    const r = await createSpace(session, {
+      ...SPACE('Space 13', []),
+      categories: [{ name: 'Cat 1', icon: 'a', color: '#111111' }, { name: 'Cat 2', icon: 'b', color: '#222222' }],
+    });
+    const { state } = await stateOf(session, r.spaceId);
+    expect(state.meta?.name).toBe('Space 13');
+    expect(Object.values(state.category).map((c) => c.name).sort()).toEqual(['Cat 1', 'Cat 2']);
+  });
+});
