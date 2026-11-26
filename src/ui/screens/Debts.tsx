@@ -42,7 +42,8 @@ function DebtList(p: { ctx: C; spaceId: ID; state: SpaceState; base: string }) {
   const [installment, setInstallment] = useState('');
   const [count, setCount] = useState('');
   const [firstDue, setFirstDue] = useState(today);
-  const [dueDay, setDueDay] = useState(String(Number(today.slice(8))));
+  const [dueDayIn, setDueDay] = useState<string | null>(null); // null = follow the first due date
+  const dueDay = dueDayIn ?? (validDate(firstDue) ? String(Number(firstDue.slice(8))) : '');
   const [note, setNote] = useState('');
   const [paidN, setPaidN] = useState('');
   const [addRec, setAddRec] = useState(true);
@@ -215,12 +216,22 @@ function DebtDetail(p: { ctx: C; spaceId: ID; state: SpaceState; debtId: ID; bas
   const minor = parseAmount(amount);
   const valid = validDate(date) && minor !== null && minor > 0;
 
+  const startDay = state.meta?.periodStartDay ?? 1;
+  /** Active, still-unpaid recurring item of this debt for the payment's period, if any. */
+  const linkFor = (d: string) => {
+    const key = periodOf(d, startDay).key;
+    const rec = Object.values(state.recurring).find(
+      (r) => r.debtId === debt.id && r.fromPeriod <= key && (r.toPeriod === undefined || r.toPeriod >= key),
+    );
+    if (!rec || Object.values(state.tx).some((x) => x.recurringId === rec.id && x.recurringPeriod === key)) return {};
+    return { recurringId: rec.id, recurringPeriod: key };
+  };
   const addPayment = async () => {
     setTried(true);
     if (!valid) return;
     if (await saver.run(() => engine.record(p.spaceId, {
       op: 'put', type: 'tx', key: newId(),
-      data: { kind: 'expense', date, amount: minor!, currency: debt.currency, debtId: debt.id, enteredBy: session.userId },
+      data: { kind: 'expense', date, amount: minor!, currency: debt.currency, debtId: debt.id, ...linkFor(date), enteredBy: session.userId },
     }).then(() => undefined))) setTried(false);
   };
   const delPayment = async (id: ID) => {

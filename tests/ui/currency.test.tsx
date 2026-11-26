@@ -80,6 +80,14 @@ describe('Currency', () => {
     expect(within(calc).getByText(/Shortfall: 590,00 €/)).toBeTruthy();
   });
 
+  it('shows no error until the amount is typed', () => {
+    const { engine } = fixture();
+    render(<Currency spaceId="s1" engine={engine} session={session(['s1'])} />);
+    expect(screen.queryByRole('alert')).toBeNull();
+    type('Amount to send', '0');
+    expect(screen.getByRole('alert')).toBeTruthy();
+  });
+
   it('parses a comma-decimal rate and rejects invalid rate or amount', () => {
     const { engine } = fixture();
     render(<Currency spaceId="s1" engine={engine} session={session(['s1'])} />);

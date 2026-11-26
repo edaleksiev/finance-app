@@ -113,7 +113,7 @@ export function Currency(p: ScreenCtx & { spaceId: ID }) {
             <input type="text" inputMode="decimal" autoComplete="off" value={rateText_} onInput={(e) => setRateIn(e.currentTarget.value)} />
           </label>
         </div>
-        {!res && (amount !== '' || rateText_ !== '') ? <p class="error" role="alert">{t('fx.invalid')}</p> : null}
+        {!res && amount !== '' ? <p class="error" role="alert">{t('fx.invalid')}</p> : null}
         {res && to ? (
           <div data-testid="calc">
             <p>{t('fx.converted')}: <strong>{fmt(res.converted, to)}</strong></p>

@@ -2,6 +2,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/preact';
 import { Debts } from '../../src/ui/screens/Debts';
+import { Dashboard } from '../../src/ui/screens/Dashboard';
+import { pendingRecurring } from '../../src/domain/recurring';
+import { periodOf } from '../../src/core/period';
 import { Recurring } from '../../src/ui/screens/Recurring';
 import { resetStoreForTests } from '../../src/ui/store';
 import { setLang } from '../../src/i18n';
@@ -32,7 +35,6 @@ function fillDebt(paid: string) {
   type('Installment amount', '100,50');
   type('Number of installments', '10');
   type('First due date', '2026-09-20');
-  type('Due day of month', '20');
   if (paid) type('Already paid N installments', paid);
 }
 
@@ -138,6 +140,94 @@ describe('Debts', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Add payment' }));
     expect(calls.length).toBe(0);
     expect(screen.getByRole('alert')).toBeTruthy();
+  });
+});
+
+describe('linked recurring items', () => {
+  const linked = (extra: ReturnType<typeof put>[] = []) =>
+    fakeEngine({
+      s1: [
+        ...base(),
+        put('debt', 'd1', { name: 'Debt 1', currency: 'USD', total: 40000, installment: 10000, count: 4, firstDue: '2026-09-20', dueDay: 20 }),
+        put('recurring', 'r1', { name: 'Debt 1', kind: 'expense', amount: 10000, currency: 'USD', dayOfMonth: 20, fromPeriod: '2026-09', toPeriod: '2026-12', debtId: 'd1' }),
+        ...extra,
+      ],
+    });
+
+  it('closing a debt removes its Paid row from the dashboard', async () => {
+    const { engine, calls } = linked();
+    const ctx = { engine, session: session(['s1']) };
+    const d = render(<Dashboard spaceId="s1" {...ctx} />);
+    expect(screen.getByTestId('pending-r1')).toBeTruthy();
+    d.unmount();
+    render(<Debts spaceId="s1" {...ctx} debtId="d1" />);
+    fireEvent.click(screen.getByRole('button', { name: 'Close debt' }));
+    await waitFor(() => expect(calls.length).toBe(1));
+    cleanup();
+    render(<Dashboard spaceId="s1" {...ctx} />);
+    expect(screen.queryByTestId('pending-r1')).toBeNull();
+  });
+
+  it('a past payment is linked to the open recurring item of its period, once', async () => {
+    const { engine, calls } = linked();
+    render(<Debts spaceId="s1" engine={engine} session={session(['s1'])} debtId="d1" />);
+    type('Payment date', '2026-11-20');
+    fireEvent.click(screen.getByRole('button', { name: 'Add payment' }));
+    await waitFor(() => expect(calls.length).toBe(1));
+    expect(calls[0].e.data).toMatchObject({ debtId: 'd1', recurringId: 'r1', recurringPeriod: '2026-11' });
+    // the period is now paid: a second payment in it is not linked again, and the dashboard has no Paid row
+    type('Payment date', '2026-11-21');
+    fireEvent.click(screen.getByRole('button', { name: 'Add payment' }));
+    await waitFor(() => expect(calls.length).toBe(2));
+    expect((calls[1].e.data as Record<string, unknown>).recurringId).toBeUndefined();
+    cleanup();
+    render(<Dashboard spaceId="s1" engine={engine} session={session(['s1'])} />);
+    expect(screen.queryByTestId('pending-r1')).toBeNull();
+  });
+
+  it('a payment outside the template periods is not linked', async () => {
+    const { engine, calls } = linked();
+    render(<Debts spaceId="s1" engine={engine} session={session(['s1'])} debtId="d1" />);
+    type('Payment date', '2026-05-20');
+    fireEvent.click(screen.getByRole('button', { name: 'Add payment' }));
+    await waitFor(() => expect(calls.length).toBe(1));
+    expect((calls[0].e.data as Record<string, unknown>).recurringId).toBeUndefined();
+  });
+
+  it('backfilled payments are linked and their periods are not pending (start day 26, year rollover)', async () => {
+    const { engine, calls } = fakeEngine({
+      s1: [metaEv({ id: 's1', name: 'Space 1', currencies: ['USD'], baseCurrency: 'USD', periodStartDay: 26, members })],
+    });
+    render(<Debts spaceId="s1" engine={engine} session={session(['s1'])} />);
+    type('Name', 'Debt 1');
+    type('Total amount', '400');
+    type('Installment amount', '100');
+    type('Number of installments', '4');
+    type('First due date', '2026-11-27');
+    type('Already paid N installments', '3');
+    fireEvent.click(screen.getByRole('button', { name: 'Create debt' }));
+    await waitFor(() => expect(calls.length).toBe(5));
+    const rec = calls[1].e;
+    expect(rec.data).toMatchObject({ dayOfMonth: 27, fromPeriod: '2026-12', toPeriod: '2027-03' });
+    const txs = calls.slice(2).map((c) => c.e.data as Record<string, unknown>);
+    expect(txs.map((x) => [x.date, x.recurringPeriod])).toEqual([['2026-11-27', '2026-12'], ['2026-12-27', '2027-01'], ['2027-01-27', '2027-02']]);
+    for (const x of txs) expect(x.recurringId).toBe(rec.key);
+    const st = engine.state('s1');
+    for (const k of ['2026-12', '2027-01', '2027-02']) {
+      const r = pendingRecurring(st, periodOf(`${k}-10`, 26)).filter((x) => !x.paid);
+      expect(r).toEqual([]);
+    }
+    expect(pendingRecurring(st, periodOf('2027-03-10', 26)).filter((x) => !x.paid).length).toBe(1);
+  });
+
+  it('due day follows the first due date until edited', () => {
+    const { engine } = fakeEngine({ s1: base() });
+    render(<Debts spaceId="s1" engine={engine} session={session(['s1'])} />);
+    type('First due date', '2026-09-17');
+    expect((screen.getByLabelText('Due day of month') as HTMLInputElement).value).toBe('17');
+    type('Due day of month', '5');
+    type('First due date', '2026-09-20');
+    expect((screen.getByLabelText('Due day of month') as HTMLInputElement).value).toBe('5');
   });
 });
 

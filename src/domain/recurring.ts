@@ -21,8 +21,17 @@ export function pendingRecurring(
   s: SpaceState, p: Period,
 ): { rec: Recurring; dueDate: string; paid: boolean; paidTx?: Tx }[] {
   const txs = Object.values(s.tx);
+  // A template linked to a debt that is closed or fully paid is finished. Paid amount is summed directly
+  // (all payments, any date), so the check does not depend on today.
+  const debtDone = (debtId: string | undefined): boolean => {
+    const d = debtId ? s.debt[debtId] : undefined;
+    if (!d) return false;
+    if (d.closed) return true;
+    const paid = txs.filter((t) => t.kind === 'expense' && t.debtId === d.id && t.currency === d.currency).reduce((a, t) => a + t.amount, 0);
+    return paid >= d.total;
+  };
   return Object.values(s.recurring)
-    .filter((r) => r.fromPeriod <= p.key && (r.toPeriod === undefined || r.toPeriod >= p.key))
+    .filter((r) => r.fromPeriod <= p.key && (r.toPeriod === undefined || r.toPeriod >= p.key) && !debtDone(r.debtId))
     .map((rec) => {
       const paidTx = txs.find((t) => t.recurringId === rec.id && t.recurringPeriod === p.key);
       return { rec, dueDate: dueDateIn(p, rec.dayOfMonth), paid: !!paidTx, ...(paidTx ? { paidTx } : {}) };

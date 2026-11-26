@@ -91,6 +91,29 @@ describe('pendingRecurring', () => {
   });
 });
 
+describe('pendingRecurring with linked debts', () => {
+  const p = periodOf('2026-11-10', 1);
+  const mk = (debt: Record<string, unknown> | null) => {
+    const s = emptyState();
+    if (debt) s.debt.d1 = { id: 'd1', name: 'D', currency: 'EUR', total: 2000, installment: 1000, count: 2, firstDue: '2026-10-05', dueDay: 5, ...debt } as SpaceState['debt'][string];
+    rec(s, { id: 'r1', debtId: 'd1' });
+    return s;
+  };
+  it('open debt stays pending', () => {
+    expect(pendingRecurring(mk({}), p).map((x) => x.rec.id)).toEqual(['r1']);
+  });
+  it('closed debt is skipped', () => {
+    expect(pendingRecurring(mk({ closed: true }), p)).toEqual([]);
+  });
+  it('fully paid debt is skipped', () => {
+    const s = mk({});
+    tx(s, { kind: 'expense', date: '2026-10-05', amount: 1000, debtId: 'd1' });
+    tx(s, { kind: 'expense', date: '2026-11-05', amount: 1000, debtId: 'd1' });
+    expect(pendingRecurring(s, p)).toEqual([]);
+    expect(forecastEnd(s, p, '2026-11-10', 'EUR', 1).projected).toBe(-2000);
+  });
+});
+
 describe('forecastEnd', () => {
   const p = periodOf('2026-11-30', 26); // 26 Nov - 25 Dec, 30 days
   it('no history', () => {
