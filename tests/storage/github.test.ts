@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, vi } from 'vitest'
 import { GitHubStore } from '../../src/storage/github'
 import { RemoteError } from '../../src/storage/remote'
 import { createFakeGithub } from './fakeGithub'
@@ -147,5 +147,53 @@ describe('GitHubStore error mapping', () => {
     const e = await s.info().catch((x) => x)
     expect(e.code).toBe('offline')
     expect(e.message).not.toContain(TOKEN)
+  })
+})
+
+describe('GitHubStore request timeout', () => {
+  it('a request that does not answer within 30 s fails as offline and is aborted', async () => {
+    vi.useFakeTimers()
+    try {
+      let signal: AbortSignal | undefined
+      const s = mk(((_u: any, i: any) => {
+        signal = i.signal
+        return new Promise<Response>(() => undefined) // never answers, ignores the signal
+      }) as typeof fetch)
+      const p = s.info()
+      const seen = p.then(() => 'resolved', (e) => e)
+      await vi.advanceTimersByTimeAsync(29_999)
+      expect(signal?.aborted).toBe(false)
+      await vi.advanceTimersByTimeAsync(1)
+      const e = await seen
+      expect(e).toBeInstanceOf(RemoteError)
+      expect((e as RemoteError).code).toBe('offline')
+      expect(signal?.aborted).toBe(true)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('a body that stalls after the headers also times out', async () => {
+    vi.useFakeTimers()
+    try {
+      const stalled = { ok: true, status: 200, headers: new Headers(), json: () => new Promise(() => undefined) } as unknown as Response
+      const s = mk((async () => stalled) as typeof fetch)
+      const seen = s.info().then(() => 'resolved', (e) => e)
+      await vi.advanceTimersByTimeAsync(30_000)
+      expect(((await seen) as RemoteError).code).toBe('offline')
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('a fast answer clears the timer', async () => {
+    vi.useFakeTimers()
+    try {
+      const s = mk((async () => res(200, { private: true })) as typeof fetch)
+      expect((await s.info()).isPrivate).toBe(true)
+      expect(vi.getTimerCount()).toBe(0)
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })

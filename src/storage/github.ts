@@ -2,6 +2,8 @@ import { RemoteError } from './remote'
 import type { RemoteFile, RemoteStore, RepoInfo } from './remote'
 
 const API = 'https://api.github.com'
+/** Every GitHub request (including its body) must finish within this time. */
+export const FETCH_TIMEOUT_MS = 30_000
 
 function toBase64(text: string): string {
   const bytes = new TextEncoder().encode(text)
@@ -61,23 +63,40 @@ export class GitHubStore implements RemoteStore {
       headers['Content-Type'] = 'application/json'
       init.body = JSON.stringify(body)
     }
-    let resp: Response
+    // a request (headers and body) that takes longer than FETCH_TIMEOUT_MS is aborted and reported as offline
+    const ctrl = new AbortController()
+    init.signal = ctrl.signal
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const timedOut = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => {
+        ctrl.abort()
+        reject(new RemoteError('offline', 'timeout'))
+      }, FETCH_TIMEOUT_MS)
+    })
+    timedOut.catch(() => undefined)
     try {
-      resp = await this.fetchImpl(url, init)
-    } catch (e) {
-      if (e instanceof TypeError) throw new RemoteError('offline')
-      throw new RemoteError('other')
+      let resp: Response
+      try {
+        resp = await Promise.race([this.fetchImpl(url, init), timedOut])
+      } catch (e) {
+        if (e instanceof RemoteError) throw e
+        if (ctrl.signal.aborted || e instanceof TypeError) throw new RemoteError('offline')
+        throw new RemoteError('other')
+      }
+      if (!resp.ok && !accept.includes(resp.status)) {
+        throw this.mapError(method, resp)
+      }
+      let json: any = null
+      try {
+        json = await Promise.race([resp.json(), timedOut])
+      } catch (e) {
+        if (e instanceof RemoteError || ctrl.signal.aborted) throw new RemoteError('offline', 'timeout')
+        json = null
+      }
+      return { status: resp.status, headers: resp.headers, json }
+    } finally {
+      clearTimeout(timer)
     }
-    if (!resp.ok && !accept.includes(resp.status)) {
-      throw this.mapError(method, resp)
-    }
-    let json: any = null
-    try {
-      json = await resp.json()
-    } catch {
-      json = null
-    }
-    return { status: resp.status, headers: resp.headers, json }
   }
 
   private mapError(method: string, resp: Response): RemoteError {
