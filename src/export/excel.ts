@@ -46,7 +46,7 @@ function buildSheets(state: SpaceState, periods: Period[], lang: Lang) {
     rows.sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
     const header = ['xl.date', 'xl.type', 'xl.category', 'xl.note', 'xl.amount', 'xl.currency', 'xl.enteredBy'] as const;
     const transactions: Cell[][] = [header.map((k) => t(k)), ...rows.map((r) => r.row)];
-    return { summary, transactions, names: ['Summary', 'Transactions'] };
+    return { summary, transactions, names: [t('xl.summary'), t('xl.transactions')] };
   } finally {
     setLang(prev);
   }

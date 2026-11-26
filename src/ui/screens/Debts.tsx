@@ -81,7 +81,7 @@ function DebtList(p: { ctx: C; spaceId: ID; state: SpaceState; base: string }) {
         },
       });
     }
-    for (const tx of backfillPayments(debt, paidCount ?? 0, session.userId)) {
+    for (const tx of backfillPayments(debt, paidCount ?? 0, session.userId, t('debt.backfillNote'))) {
       steps.push({
         type: 'tx',
         key: newId(),

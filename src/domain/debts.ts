@@ -60,14 +60,15 @@ export function debtProgress(s: SpaceState, debtId: ID, today: string): DebtProg
   };
 }
 
-export function backfillPayments(debt: Debt, n: number, enteredBy: ID): Omit<Tx, 'id'>[] {
+/** `note`: the translated label of payments made before the debt was entered. */
+export function backfillPayments(debt: Debt, n: number, enteredBy: ID, note: string): Omit<Tx, 'id'>[] {
   const dates = scheduleDates(debt).slice(0, Math.max(0, n));
   return dates.map((date) => ({
     kind: 'expense' as const,
     date,
     amount: debt.installment,
     currency: debt.currency,
-    note: 'backfill',
+    note,
     enteredBy,
     debtId: debt.id,
   }));

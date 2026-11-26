@@ -27,12 +27,12 @@ describe('debts', () => {
   });
   it('backfill then progress', () => {
     const s = empty();
-    const txs = backfillPayments(debt, 4, 'u');
+    const txs = backfillPayments(debt, 4, 'u', 'backfill');
     expect(txs).toHaveLength(4);
     expect(txs[3]).toMatchObject({ date: '2026-04-05', amount: 100, kind: 'expense', debtId: 'd1', note: 'backfill' });
     txs.forEach((t, i) => (s.tx['b' + i] = { ...t, id: 'b' + i }));
     expect(debtProgress(s, 'd1', '2026-04-06').paidCount).toBe(4);
-    expect(backfillPayments(debt, 99, 'u')).toHaveLength(12);
+    expect(backfillPayments(debt, 99, 'u', 'backfill')).toHaveLength(12);
   });
   it('remaining floors at 0', () => {
     const s = empty();

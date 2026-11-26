@@ -120,6 +120,7 @@ describe('backup', () => {
     const { engine, first } = await setup();
     const blob = await exportExcel(engine.state(first), [periodOf('2026-11-15', 1)], 'tr');
     const sheets = await readExcelFile(Buffer.from(await blob.arrayBuffer()));
+    expect(sheets.map((s) => s.sheet)).toEqual(['Özet', 'İşlemler']);
     expect(sheets[0].data[0].slice(0, 2)).toEqual(['Kategori', 'Para birimi']);
     expect(sheets[1].data[0][0]).toBe('Tarih');
   });

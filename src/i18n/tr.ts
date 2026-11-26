@@ -257,6 +257,7 @@ export const tr: Record<keyof typeof en, string> = {
   'debt.addPast': 'Geçmiş ödeme ekle',
   'debt.payDate': 'Ödeme tarihi',
   'debt.payAmount': 'Ödeme tutarı',
+  'debt.backfillNote': 'Önceki ödeme',
   'debt.addPayment': 'Ödeme ekle',
   'debt.close': 'Borcu kapat',
   'debt.notFound': 'Bu borç yok.',

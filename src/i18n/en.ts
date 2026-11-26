@@ -256,6 +256,7 @@ export const en = {
   'debt.payDate': 'Payment date',
   'debt.payAmount': 'Payment amount',
   'debt.addPayment': 'Add payment',
+  'debt.backfillNote': 'Earlier payment',
   'debt.close': 'Close debt',
   'debt.notFound': 'This debt does not exist.',
   'recur.title': 'Fixed payments',

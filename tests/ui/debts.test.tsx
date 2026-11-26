@@ -55,6 +55,7 @@ describe('Debts', () => {
     expect(txs.length).toBe(3);
     for (const x of txs) expect(x).toMatchObject({ op: 'put', type: 'tx', data: { kind: 'expense', debtId: d.key, amount: 10050, currency: 'USD', enteredBy: 'u1' } });
     expect(txs.map((x) => (x.data as { date: string }).date)).toEqual(['2026-09-20', '2026-10-20', '2026-11-20']);
+    expect(txs.map((x) => (x.data as { note?: string }).note)).toEqual(['Earlier payment', 'Earlier payment', 'Earlier payment']);
     // the list now shows the new debt with progress
     expect(await screen.findByText('3 of 10 paid, 7 left')).toBeTruthy();
   });
