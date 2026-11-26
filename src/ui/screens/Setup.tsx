@@ -7,7 +7,7 @@ import { Card, checkPasswords, CopyBox, ErrorLine, Field, LangSwitch } from '../
 import { errorKey } from '../errors';
 import { getRemoteFactory } from '../remoteFactory';
 import { go } from '../router';
-import { getState, setNotice, setOnboarding, useApp } from '../store';
+import { getState, setNotice, setOnboarding, useApp, vaultDeviceId } from '../store';
 
 const TOTAL = 4;
 
@@ -88,6 +88,7 @@ export function Setup() {
         adminName: name.trim(),
         password: pw,
         firstSpace: { name: space.trim(), currency: currency.trim().toUpperCase(), periodStartDay: d },
+        deviceId: vaultDeviceId(),
       });
       // the vault exists now: show the secrets first, whatever happens next
       setPhrase(res.recoveryPhrase);

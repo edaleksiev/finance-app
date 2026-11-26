@@ -206,11 +206,21 @@ async function validKeyFile(v: unknown, userId: ID): Promise<KeyFile> {
   return kf;
 }
 
+/**
+ * The device id event files are written under. A trusted device passes its stored id so that every session
+ * keeps appending to the same files; anything else (no-trace mode, or an id that is not a safe path segment)
+ * gets a random one per session.
+ */
+function sessionDeviceId(deviceId: unknown): ID {
+  return typeof deviceId === 'string' && SAFE_ID.test(deviceId) ? deviceId : newId();
+}
+
 async function makeSession(
   remote: RemoteStore,
   keyFile: KeyFile,
   passwordKey: CryptoKey | null,
   kdf: Session['kdf'],
+  deviceId?: ID,
 ): Promise<Session> {
   const keyring = new SpaceKeyring();
   for (const [id, k] of Object.entries(keyFile.spaces)) keyring.set(id, await importKey(k));
@@ -221,7 +231,7 @@ async function makeSession(
     remote,
     keyring,
     keyFile,
-    deviceId: newId(),
+    deviceId: sessionDeviceId(deviceId),
     passwordKey,
     kdf,
   };
@@ -566,6 +576,8 @@ export async function createVault(o: {
   adminName: string;
   password: string;
   firstSpace: { name: string; currency: Currency; periodStartDay: number };
+  /** stored device id (trusted device); omitted → random */
+  deviceId?: ID;
 }): Promise<{ session: Session; recoveryPhrase: string; loginCode: string }> {
   const { remote } = o;
   const info = await remote.info();
@@ -601,7 +613,7 @@ export async function createVault(o: {
   };
   rkRaw.fill(0);
   const saltB64 = toB64url(salt);
-  const session = await makeSession(remote, keyFile, passwordKey, { salt: saltB64, iter });
+  const session = await makeSession(remote, keyFile, passwordKey, { salt: saltB64, iter }, o.deviceId);
   // fail early on a bad login code shape (owner/repo)
   const loginCode = await makeLoginCode(session);
   decodeLoginCode(loginCode);
@@ -635,7 +647,12 @@ export async function createVault(o: {
   return { session, recoveryPhrase: rec.phrase, loginCode };
 }
 
-export async function unlock(loginCode: string, password: string, make: RemoteFactory): Promise<Session> {
+export async function unlock(
+  loginCode: string,
+  password: string,
+  make: RemoteFactory,
+  opts: { deviceId?: ID } = {},
+): Promise<Session> {
   const c = decodeLoginCode(loginCode);
   if (c.i < kdfIterations) throw new Error('weak-kdf');
   const key = await deriveKey(password, fromB64url(c.s), c.i);
@@ -651,7 +668,7 @@ export async function unlock(loginCode: string, password: string, make: RemoteFa
   const r = await remote.read(path);
   if (!r) throw new DecryptError('key file missing');
   const keyFile = await validKeyFile(await open(key, parseEnvelopeText(r.text), path), c.u);
-  const s = await makeSession(remote, keyFile, key, { salt: c.s, iter: c.i });
+  const s = await makeSession(remote, keyFile, key, { salt: c.s, iter: c.i }, opts.deviceId);
   await mergeGrants(s);
   if (s.role === 'admin') {
     try {
@@ -664,7 +681,7 @@ export async function unlock(loginCode: string, password: string, make: RemoteFa
 }
 
 export async function unlockWithRecovery(
-  o: { phrase: string; owner: string; repo: string; token: string },
+  o: { phrase: string; owner: string; repo: string; token: string; deviceId?: ID },
   make: RemoteFactory,
 ): Promise<Session> {
   const rk = await recoveryKey(o.phrase); // Error('invalid phrase')
@@ -689,7 +706,7 @@ export async function unlockWithRecovery(
     kf.recovery = toB64url(raw);
     raw.fill(0);
     // no password key until the admin sets a new password with changePassword()
-    return makeSession(remote, kf, null, null);
+    return makeSession(remote, kf, null, null, o.deviceId);
   }
   throw new DecryptError('no recovery file opens with this phrase');
 }
@@ -866,6 +883,7 @@ export async function acceptInvite(
   secret: string,
   newPassword: string,
   make: RemoteFactory,
+  opts: { deviceId?: ID } = {},
 ): Promise<{ session: Session; loginCode: string }> {
   const c = decodeInvite(code);
   if (typeof newPassword !== 'string' || newPassword === '') throw new Error('invalid-password');
@@ -913,7 +931,7 @@ export async function acceptInvite(
     spaces: p.spaces,
     grantMac: p.macKey,
   };
-  const session = await makeSession(remote, keyFile, passwordKey, { salt: saltB64, iter });
+  const session = await makeSession(remote, keyFile, passwordKey, { salt: saltB64, iter }, opts.deviceId);
   // key file first (a reset overwrites the old one), then the public key others seal grants to
   await persistKeyFile(session, { overwrite: true });
   const canon = canonicalPub(kp.publicJwk)!;

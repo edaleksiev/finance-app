@@ -6,7 +6,7 @@ import { Card, checkPasswords, CopyBox, ErrorLine, Field, LangSwitch, useIdleExp
 import { errorKey } from '../errors';
 import { getRemoteFactory } from '../remoteFactory';
 import { go } from '../router';
-import { useApp } from '../store';
+import { useApp, vaultDeviceId } from '../store';
 
 export function Join() {
   const app = useApp();
@@ -36,7 +36,7 @@ export function Join() {
     setBusy(true);
     setErr('');
     try {
-      setDone(await acceptInvite(code.trim(), secret, pw, getRemoteFactory()));
+      setDone(await acceptInvite(code.trim(), secret, pw, getRemoteFactory(), { deviceId: vaultDeviceId() }));
     } catch (e) {
       setErr(errorKey(e, 'secret'));
     } finally {

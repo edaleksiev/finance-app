@@ -286,6 +286,41 @@ describe('join', () => {
   });
 });
 
+describe('device id', () => {
+  it('trusted mode: every session on this device writes events under the stored device id', async () => {
+    chooseMode('trusted');
+    const dev = getState().settings.deviceId;
+    const personal = vault.session.keyring.spaceIds().find((i) => i !== vault.session.keyFile.adminSpaceId)!;
+    for (const name of ['Cat 1', 'Cat 2']) {
+      const { unlock: unlockVault } = await import('../../src/vault/vault');
+      const s = await unlockVault(vault.loginCode, PW, () => remote);
+      await startSession(s);
+      expect(getState().session!.deviceId).toBe(dev);
+      await getState().engine!.record(personal, { op: 'put', type: 'category', key: name, data: { name, icon: 'x', color: '#000' } });
+      expect((await getState().engine!.syncOnce()).pending).toBe(0);
+      act(() => lock());
+    }
+    const dirs = new Set((await remote.list()).map((f) => f.path).filter((p) => p.startsWith(`spaces/${personal}/events/`)).map((p) => p.split('/')[3]));
+    dirs.delete(vault.session.deviceId); // written by the setup itself
+    expect([...dirs]).toEqual([dev]);
+  });
+
+  it('the lock screen passes the stored device id to unlock in trusted mode', async () => {
+    render(<App />);
+    fireEvent.click(screen.getByText('This is my own device'));
+    const dev = getState().settings.deviceId;
+    const vaultMod = await import('../../src/vault/vault');
+    const spy = vi.spyOn(vaultMod, 'unlock');
+    await screen.findByLabelText('Login code');
+    fill('Login code', vault.loginCode);
+    fill('Password', PW);
+    await waitFor(() => expect((screen.getByRole('button', { name: 'Unlock' }) as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(screen.getByRole('button', { name: 'Unlock' }));
+    await screen.findByText('Space 1', {}, { timeout: 5000 });
+    expect(spy.mock.calls[0][3]).toEqual({ deviceId: dev });
+  });
+});
+
 describe('pin invalidation', () => {
   it('a different login code removes the old PIN', async () => {
     chooseMode('trusted');

@@ -14,6 +14,7 @@ import {
 } from '../storage/deviceSettings';
 import { SyncEngine } from '../sync/engine';
 import { syncGrants, updateToken, type GrantResult, type Session } from '../vault/vault';
+import { SAFE_ID } from '../vault/codes';
 import { errorKey } from './errors';
 import { clearPin, enablePin } from './pin';
 import { getRemoteFactory } from './remoteFactory';
@@ -64,6 +65,15 @@ function set(p: Partial<AppState>): void {
 
 export function getState(): AppState {
   return state;
+}
+
+/**
+ * The device id the vault should write event files under: the stored id on a trusted device (one event file
+ * per space and month instead of one per session), undefined in no-trace mode (random per session).
+ */
+export function vaultDeviceId(): string | undefined {
+  const s = state.settings;
+  return s.mode === 'trusted' && SAFE_ID.test(s.deviceId) ? s.deviceId : undefined;
 }
 
 /** Device-level storage (remembered login code, PIN). null in ephemeral mode: nothing is ever stored. */
@@ -140,6 +150,8 @@ export async function startSession(session: Session, o: { loginCode?: string; pi
       /* storage unavailable: the code just is not remembered */
     }
   }
+  const dev = vaultDeviceId();
+  if (dev) session.deviceId = dev;
   const engine = new SyncEngine({
     remote: session.remote,
     cache: makeCache(settings.mode),

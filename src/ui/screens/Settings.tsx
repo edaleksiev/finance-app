@@ -15,7 +15,7 @@ import { useTask } from '../components/forms';
 import { getRemoteFactory } from '../remoteFactory';
 import { clearPin, enablePin, hasPin, validPin } from '../pin';
 import { go } from '../router';
-import { useApp } from '../store';
+import { useApp, vaultDeviceId } from '../store';
 import { userSpaceIds } from '../ctx';
 
 const TOKEN_WARN_DAYS = 30;
@@ -179,7 +179,7 @@ export function Settings() {
         return false;
       }
       try {
-        await unlock(stored, pinPw, getRemoteFactory()); // proves the password
+        await unlock(stored, pinPw, getRemoteFactory(), { deviceId: vaultDeviceId() }); // proves the password
       } catch (e) {
         if (e instanceof DecryptError) {
           setPinMsg('settings.pinWrongPassword');

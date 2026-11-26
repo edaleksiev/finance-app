@@ -6,7 +6,7 @@ import { errorKey } from '../errors';
 import { clearPin, enablePin, hasPin, PinError, unlockWithPin, validPin } from '../pin';
 import { getRemoteFactory } from '../remoteFactory';
 import { go } from '../router';
-import { useApp } from '../store';
+import { useApp, vaultDeviceId } from '../store';
 
 export function Lock() {
   const app = useApp();
@@ -104,7 +104,7 @@ function LockMain({ onRecovery }: { onRecovery: () => void }) {
         setPinMsg(t('lock.pinInvalid'));
         return;
       }
-      const session = await unlock(loginCode.trim(), password, getRemoteFactory());
+      const session = await unlock(loginCode.trim(), password, getRemoteFactory(), { deviceId: vaultDeviceId() });
       if (cache && trusted) {
         try {
           if (!useStored) await clearPin(cache); // a PIN belongs to the login it was set for
@@ -127,7 +127,7 @@ function LockMain({ onRecovery }: { onRecovery: () => void }) {
     setPinMsg('');
     try {
       const password = await unlockWithPin(cache, pinEntry);
-      const session = await unlock(stored, password, getRemoteFactory());
+      const session = await unlock(stored, password, getRemoteFactory(), { deviceId: vaultDeviceId() });
       await finish(session, stored);
     } catch (e) {
       if (e instanceof PinError) {
@@ -240,7 +240,7 @@ function Recovery({ onBack }: { onBack: () => void }) {
     setBusy(true);
     setErr('');
     try {
-      setSession(await unlockWithRecovery({ phrase, owner: owner.trim(), repo: repo.trim(), token: token.trim() }, getRemoteFactory()));
+      setSession(await unlockWithRecovery({ phrase, owner: owner.trim(), repo: repo.trim(), token: token.trim(), deviceId: vaultDeviceId() }, getRemoteFactory()));
     } catch (e) {
       setErr(errorKey(e, 'phrase'));
     } finally {

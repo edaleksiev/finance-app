@@ -675,3 +675,42 @@ describe('createSpace categories', () => {
     expect(Object.values(state.category).map((c) => c.name).sort()).toEqual(['Cat 1', 'Cat 2']);
   });
 });
+
+describe('device id', () => {
+  const eventDirs = async (remote: RemoteStore, spaceId: string) =>
+    [...new Set((await remote.list()).map((f) => f.path).filter((p) => p.startsWith(`spaces/${spaceId}/events/`)).map((p) => p.split('/')[3]))];
+
+  it('two unlocks with the same device id write vault events into one file path', async () => {
+    const { remote, session, loginCode } = await setup();
+    const adminSpace = session.keyFile.adminSpaceId!;
+    const before = await eventDirs(remote, adminSpace);
+    const a = await unlock(loginCode, ADMIN_PW, factory(remote), { deviceId: 'DEVICE1' });
+    expect(a.deviceId).toBe('DEVICE1');
+    await createInvite(a, { displayName: 'User B' }); // records in the admin space
+    const b = await unlock(loginCode, ADMIN_PW, factory(remote), { deviceId: 'DEVICE1' });
+    await createInvite(b, { displayName: 'User C' });
+    const added = (await eventDirs(remote, adminSpace)).filter((d) => !before.includes(d));
+    expect(added).toEqual(['DEVICE1']);
+    const files = (await remote.list()).filter((f) => f.path.startsWith(`spaces/${adminSpace}/events/DEVICE1/`));
+    expect(files).toHaveLength(1);
+  });
+
+  it('createVault, acceptInvite and recovery accept a device id; an invalid or missing one is random', async () => {
+    const remote = new MemoryRemote();
+    const v = await createVault({
+      remote, owner: OWNER, repo: REPO, token: TOKEN, adminName: 'User A', password: ADMIN_PW,
+      firstSpace: { name: 'Space 1', currency: 'USD', periodStartDay: 26 }, deviceId: 'DEVICE2',
+    });
+    expect(v.session.deviceId).toBe('DEVICE2');
+    expect((await eventDirs(remote, v.session.keyFile.adminSpaceId!))).toEqual(['DEVICE2']);
+    const inv = await createInvite(v.session, { displayName: 'User B' });
+    const acc = await acceptInvite(inv.code, inv.secret, MEMBER_PW, factory(remote), { deviceId: 'DEVICE3' });
+    expect(acc.session.deviceId).toBe('DEVICE3');
+    const r = await unlockWithRecovery({ phrase: v.recoveryPhrase, owner: OWNER, repo: REPO, token: TOKEN, deviceId: 'DEVICE2' }, factory(remote));
+    expect(r.deviceId).toBe('DEVICE2');
+    const x = await unlock(v.loginCode, ADMIN_PW, factory(remote), { deviceId: '../bad' });
+    expect(x.deviceId).not.toBe('../bad');
+    const y = await unlock(v.loginCode, ADMIN_PW, factory(remote));
+    expect(y.deviceId).not.toBe(x.deviceId);
+  });
+});
