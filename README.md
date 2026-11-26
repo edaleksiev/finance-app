@@ -1,6 +1,15 @@
 # finance-app
 
-End-to-end-encrypted personal finance PWA (Preact + TypeScript + Vite).
+End-to-end-encrypted personal finance PWA (Preact + TypeScript + Vite). Data is encrypted in the
+browser and stored in a private GitHub repository owned by the admin; the app itself is a static
+site with no server. English and Turkish UI.
+
+Setup (accounts, token, hosting, installing on devices): see [docs/SETUP.md](docs/SETUP.md).
+
+## Development
+
+- `npm install`, then `npm run dev` for a local dev server
+- `npm run typecheck` – type-check
 
 ## Scripts
 

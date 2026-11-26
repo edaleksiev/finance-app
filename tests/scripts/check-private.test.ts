@@ -159,3 +159,60 @@ describe('checkMessageFile', () => {
     expect(r.stderr).not.toMatch(/zeynep/i);
   });
 });
+
+describe('--ci mode', () => {
+  const cli = (args: string[], terms: string) =>
+    spawnSync('node', [join(process.cwd(), 'scripts/check-private.mjs'), ...args], {
+      env: { ...process.env, PRIVATE_TERMS_FILE: terms },
+      encoding: 'utf8',
+    });
+  const missing = () => join(dir, 'absent-terms.txt');
+  const ci = () => checkPrivate({ repoDir: dir, termsFile: missing(), ci: true });
+  // Built at run time so this file never contains a literal secret-looking string.
+  const AT = '@';
+  const PW = 'pass' + 'word';
+  const fake = 'x'.repeat(24);
+
+  it('missing terms file without --ci fails closed', () => {
+    expect(cli([], missing()).status).toBe(1);
+  });
+
+  it('missing terms file with --ci skips the term scan (this checkout is clean)', () => {
+    const r = cli(['--ci'], missing());
+    expect(r.status).toBe(0);
+    expect(r.stdout).toContain('OK');
+  });
+
+  it('flags generic secret patterns in files', () => {
+    writeFileSync(
+      join(dir, 'a.txt'),
+      `a github_pat_${fake}\nb ghp_${fake}\nc someone${AT}mail.test\nd ${PW} = "hunter2"\n`,
+    );
+    expect(ci().map((h) => h.term)).toEqual(['github_pat', 'ghp', 'email', 'password']);
+  });
+
+  it('allows noreply and reserved example addresses and clean text', () => {
+    writeFileSync(
+      join(dir, 'a.txt'),
+      `id+x${AT}users.noreply.github.com\nnoreply${AT}anthropic.com\nt${AT}example.com\n${PW} = variable\n${PW}=\n`,
+    );
+    expect(ci()).toEqual([]);
+  });
+
+  it('flags secrets in commit messages', () => {
+    const git = (...a: string[]) => execFileSync('git', a, { cwd: dir, stdio: 'pipe' });
+    writeFileSync(join(dir, 'a.txt'), 'ok\n');
+    git('init', '-q');
+    git('add', '.');
+    git('-c', 'user.name=t', '-c', 'user.email=t@example.com', 'commit', '-q', '-m', `mail me a${AT}mail.test`);
+    expect(ci()).toEqual([{ file: 'commit-message', line: 1, term: 'email' }]);
+  });
+
+  it('still runs the term scan in --ci when the terms file exists', () => {
+    writeFileSync(join(dir, 'a.ts'), '// Zeynep\n');
+    writeFileSync(termsFile, 'zeynep\n');
+    expect(checkPrivate({ repoDir: dir, termsFile, ci: true })).toEqual([
+      { file: 'a.ts', line: 1, term: 'zeynep' },
+    ]);
+  });
+});

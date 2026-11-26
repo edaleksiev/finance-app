@@ -1,0 +1,174 @@
+# Setup guide / Kurulum rehberi
+
+- [English](#english)
+- [Türkçe](#türkçe)
+
+---
+
+# English
+
+This app stores your data **encrypted** in a **private** GitHub repository that you own. The app itself (code only, no data) is hosted for free on GitHub Pages. Nobody, including GitHub, can read your data without your password.
+
+You need two repositories:
+
+| Repository | Visibility | Contents |
+| --- | --- | --- |
+| Data repo | **Private** | Encrypted data files written by the app. |
+| Code repo | Public (free plan) | The app code only. Never any data. |
+
+## 1. Create a GitHub account
+
+Sign up at github.com (free plan is enough) and turn on two-factor authentication.
+
+## 2. Create the private data repo
+
+1. New repository, give it any name, choose **Private**.
+2. Tick "Add a README file". The repository must **not be empty**, otherwise the app cannot write to it.
+
+## 3. Create a fine-grained access token
+
+1. GitHub → Settings → Developer settings → Personal access tokens → **Fine-grained tokens** → Generate new token.
+2. Repository access: **Only select repositories** → choose the data repo only.
+3. Repository permissions: **Contents: Read and write** and **Metadata: Read**. Nothing else.
+4. Expiration: for a personal account you may choose **No expiration**, or a long expiry. Trade-off: a token without expiry never needs renewing, but if it leaks it stays valid until you revoke it; a token with an expiry limits the damage window, but you must renew it (see "Token renewal") and re-invite every member each time.
+5. Copy the token once and keep it in a password manager. If it ever leaks, **revoke it immediately** (Settings → Developer settings → Fine-grained tokens → Delete), then create a new one and follow "Token renewal".
+
+The token is stored on your device only (and only in "own device" mode).
+
+## 4. Create the code repo and enable Pages
+
+1. Create a second repository. A **public** repository is required for GitHub Pages on the free plan. Only the app code goes here, no data.
+2. Repository → Settings → Pages → **Source: GitHub Actions**.
+3. Push the project code to the `main` branch. The workflow in `.github/workflows/pages.yml` runs the tests and the privacy check, builds the app, and publishes it.
+4. When the workflow finishes, the site address is shown in Settings → Pages (for example `https://<account>.github.io/<code-repo>/`).
+
+## 5. Install on every device (important order)
+
+1. Open the site address in **Safari** on the device.
+2. Tap Share → **Add to Home Screen** **first**.
+3. Open the app **from the home screen** and run the setup (admin) or join (member) **inside it**. Home-screen apps have storage that is separate from Safari, so doing setup in Safari and then adding the icon would start from scratch.
+
+## 6. First run (admin)
+
+1. Choose "Set up a new vault". Pick a language.
+2. Enter the data repo owner, repository name and the access token, then "Check repository". It must report that the repository is private and reachable.
+3. Enter a display name, a password, and the first space.
+4. **Write the recovery phrase on paper** and keep it somewhere safe. It is shown once and is the only way back in if you forget your password.
+5. Save the **login code** shown at the end (you need it together with your password on other devices).
+
+## 7. Inviting a member
+
+1. People → Create user, then choose the spaces they can access.
+2. An **invite code** and a **secret** are shown. Send them through **two different channels** (for example one by message, one by voice). The invite is valid for **24 hours**.
+3. The member opens the app from their home screen, chooses "Join", enters both, and sets their own password. They save their own login code.
+4. The admin opens the app once afterwards so the new member gets access to the shared spaces.
+
+Forgot password or lost invite: People → Reset password issues a new invite the same way.
+
+## 8. Token renewal
+
+When the token is about to expire (the app warns you) or after revoking it:
+
+1. Create a new token as in step 3.
+2. Settings → Update access token → paste it → save. Save the new login code shown.
+3. Every member needs a new invite: People → Reset password for each member and send the invite as above.
+
+## 9. Shared or work computers
+
+- At unlock choose **"Shared or work computer (leave no trace)"**. Nothing is stored on the device, and the app locks itself after 10 minutes of inactivity.
+- Use a **private/incognito window** and close it afterwards.
+- Be careful with the clipboard: anything you copy (login code, passwords) may stay available to other programs. Clear it afterwards.
+- The quick-unlock PIN only protects against casual access: a PIN is short and can be attacked offline by someone who can copy the device storage. Use a strong device passcode and full-disk encryption, and do not rely on the PIN alone.
+
+## 10. Backups
+
+Once a month: Settings → Backups → download the encrypted backup (and optionally the readable and Excel exports). Keep them somewhere other than the data repo. Readable backups are **not encrypted**; store them carefully.
+
+## 11. Optional: move to Cloudflare Pages later
+
+The app uses relative asset paths and works on any static host. To move, connect Cloudflare Pages to the code repo, build command `npm run build`, output directory `dist`. You can then make the code repo **private**. The data repo and tokens are unaffected.
+
+---
+
+# Türkçe
+
+Bu uygulama verilerinizi, sahibi olduğunuz **özel (private)** bir GitHub deposunda **şifreli** olarak saklar. Uygulamanın kendisi (yalnızca kod, veri yok) GitHub Pages üzerinde ücretsiz yayınlanır. Parolanız olmadan kimse, GitHub dahil, verilerinizi okuyamaz.
+
+İki depoya ihtiyacınız var:
+
+| Depo | Görünürlük | İçerik |
+| --- | --- | --- |
+| Veri deposu | **Özel (Private)** | Uygulamanın yazdığı şifreli veri dosyaları. |
+| Kod deposu | Herkese açık (ücretsiz plan) | Yalnızca uygulama kodu. Asla veri yok. |
+
+## 1. GitHub hesabı oluşturun
+
+github.com üzerinden kaydolun (ücretsiz plan yeterli) ve iki adımlı doğrulamayı açın.
+
+## 2. Özel veri deposunu oluşturun
+
+1. New repository, istediğiniz bir ad verin, **Private** seçin.
+2. "Add a README file" seçeneğini işaretleyin. Depo **boş olmamalıdır**, aksi halde uygulama yazamaz.
+
+## 3. İnce ayarlı (fine-grained) erişim anahtarı oluşturun
+
+1. GitHub → Settings → Developer settings → Personal access tokens → **Fine-grained tokens** → Generate new token.
+2. Repository access: **Only select repositories** → yalnızca veri deposunu seçin.
+3. Repository permissions: **Contents: Read and write** ve **Metadata: Read**. Başka izin vermeyin.
+4. Son kullanma: kişisel hesapta **No expiration** (süresiz) seçebilir ya da uzun bir süre verebilirsiniz. Artı/eksi: süresiz anahtarı yenilemeniz gerekmez, ancak sızarsa siz iptal edene kadar geçerli kalır; süreli anahtar riski sınırlar, fakat yenilemeniz (bkz. "Anahtar yenileme") ve her seferinde tüm üyeleri yeniden davet etmeniz gerekir.
+5. Anahtarı bir kez kopyalayın ve bir parola yöneticisinde saklayın. Sızarsa **hemen iptal edin** (Settings → Developer settings → Fine-grained tokens → Delete), sonra yenisini oluşturup "Anahtar yenileme" adımlarını izleyin.
+
+Anahtar yalnızca cihazınızda (ve yalnızca "kendi cihazım" modunda) saklanır.
+
+## 4. Kod deposunu oluşturun ve Pages'i açın
+
+1. İkinci bir depo oluşturun. Ücretsiz planda GitHub Pages için depo **herkese açık (public)** olmalıdır. Buraya yalnızca uygulama kodu gider, veri gitmez.
+2. Depo → Settings → Pages → **Source: GitHub Actions**.
+3. Proje kodunu `main` dalına gönderin (push). `.github/workflows/pages.yml` iş akışı testleri ve gizlilik denetimini çalıştırır, uygulamayı derler ve yayınlar.
+4. İş akışı bitince site adresi Settings → Pages içinde görünür (örneğin `https://<hesap>.github.io/<kod-deposu>/`).
+
+## 5. Her cihaza kurulum (sıra önemli)
+
+1. Site adresini cihazda **Safari** ile açın.
+2. Paylaş → **Ana Ekrana Ekle** işlemini **önce** yapın.
+3. Uygulamayı **ana ekrandan** açın ve kurulumu (yönetici) ya da katılmayı (üye) **uygulamanın içinde** yapın. Ana ekran uygulamalarının depolaması Safari'den ayrıdır; kurulumu Safari'de yapıp sonra simgeyi eklerseniz baştan başlamış olursunuz.
+
+## 6. İlk çalıştırma (yönetici)
+
+1. "Yeni kasa kur" seçeneğini seçin. Dili seçin.
+2. Veri deposunun sahibini, depo adını ve erişim anahtarını girin, ardından "Depoyu denetle". Deponun özel ve erişilebilir olduğunu bildirmelidir.
+3. Bir görünen ad, parola ve ilk alanı girin.
+4. **Kurtarma ifadesini kâğıda yazın** ve güvenli bir yerde saklayın. Yalnızca bir kez gösterilir ve parolanızı unutursanız geri dönmenin tek yoludur.
+5. Sonunda gösterilen **giriş kodunu** kaydedin (diğer cihazlarda parolanızla birlikte gerekir).
+
+## 7. Üye davet etme
+
+1. Kişiler → Kullanıcı oluştur, ardından erişebileceği alanları seçin.
+2. Bir **davet kodu** ve bir **gizli anahtar** gösterilir. Bunları **iki farklı kanaldan** gönderin (örneğin biri mesajla, biri sesli). Davet **24 saat** geçerlidir.
+3. Üye uygulamayı ana ekranından açar, "Katıl" der, ikisini girer ve kendi parolasını belirler. Kendi giriş kodunu kaydeder.
+4. Yönetici, yeni üyenin paylaşılan alanlara erişebilmesi için sonrasında uygulamayı bir kez açar.
+
+Parola unutulursa veya davet kaybolursa: Kişiler → Parolayı sıfırla aynı şekilde yeni davet üretir.
+
+## 8. Anahtar yenileme
+
+Anahtarın süresi dolmak üzereyken (uygulama uyarır) ya da iptal ettikten sonra:
+
+1. 3. adımdaki gibi yeni bir anahtar oluşturun.
+2. Ayarlar → Erişim anahtarını güncelle → yapıştırın → kaydedin. Gösterilen yeni giriş kodunu kaydedin.
+3. Her üyenin yeni bir davete ihtiyacı vardır: her üye için Kişiler → Parolayı sıfırla ve daveti yukarıdaki gibi gönderin.
+
+## 9. Ortak veya iş bilgisayarları
+
+- Kilit açarken **"Ortak veya iş bilgisayarı (iz bırakma)"** seçeneğini seçin. Cihazda hiçbir şey saklanmaz ve uygulama 10 dakika işlem yapılmazsa kendini kilitler.
+- **Gizli/incognito pencere** kullanın ve sonra kapatın.
+- Panoya dikkat edin: kopyaladığınız her şey (giriş kodu, parolalar) diğer programlarca erişilebilir kalabilir. Sonra panoyu temizleyin.
+- Hızlı kilit açma PIN'i yalnızca gelişigüzel erişime karşı korur: PIN kısadır ve cihaz depolamasını kopyalayabilen biri tarafından çevrimdışı denenebilir. Güçlü bir cihaz parolası ve disk şifrelemesi kullanın; yalnızca PIN'e güvenmeyin.
+
+## 10. Yedekler
+
+Ayda bir: Ayarlar → Yedekler → şifreli yedeği indirin (isterseniz okunabilir ve Excel dışa aktarımını da). Yedekleri veri deposundan farklı bir yerde saklayın. Okunabilir yedekler **şifreli değildir**; dikkatle saklayın.
+
+## 11. İsteğe bağlı: sonradan Cloudflare Pages'e geçiş
+
+Uygulama göreli dosya yolları kullanır ve her statik barındırmada çalışır. Geçmek için Cloudflare Pages'i kod deposuna bağlayın; derleme komutu `npm run build`, çıktı klasörü `dist`. Ardından kod deposunu **özel** yapabilirsiniz. Veri deposu ve anahtarlar etkilenmez.

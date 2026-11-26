@@ -49,9 +49,26 @@ function loadTerms(termsFile) {
   return terms;
 }
 
-function scanText(text, file, compiled, hits) {
+// Generic secret patterns used in --ci mode (no personal terms available there).
+const EMAIL_RE = /[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}/g;
+const EMAIL_ALLOWED = /(?:@users\.noreply\.github\.com|^noreply@anthropic\.com|@example\.(?:com|org|net))$/i;
+const GENERIC = [
+  ['github_pat', /github_pat_[A-Za-z0-9_]{20,}/],
+  ['ghp', /ghp_[A-Za-z0-9]{20,}/],
+  ['password', /password\s*=\s*['"][^'"]+['"]/],
+];
+
+function genericLine(raw) {
+  const found = [];
+  for (const [name, re] of GENERIC) if (re.test(raw)) found.push(name);
+  if ((raw.match(EMAIL_RE) || []).some((m) => !EMAIL_ALLOWED.test(m))) found.push('email');
+  return found;
+}
+
+function scanText(text, file, compiled, hits, generic = false) {
   const lines = text.split(/\r?\n/);
   lines.forEach((raw, i) => {
+    if (generic) for (const term of genericLine(raw)) hits.push({ file, line: i + 1, term });
     const forms = lineForms(raw);
     for (const { term, res } of compiled) {
       if (forms.some((f) => res.some((re) => re.test(f)))) {
@@ -90,12 +107,18 @@ function walk(dir, root, out) {
 }
 
 /**
- * @param {{ repoDir: string, termsFile: string }} opts
+ * @param {{ repoDir: string, termsFile: string, ci?: boolean }} opts
+ *   ci: when the terms file is missing, skip the term scan but still apply the generic
+ *   secret patterns (tokens, e-mail addresses, password literals) to files and commit messages.
  * @returns {{ file: string, line: number, term: string }[]}
  */
 export function checkPrivate(opts) {
   const repoDir = resolve(opts.repoDir);
-  const compiled = compileTerms(loadTerms(opts.termsFile));
+  const ci = !!opts.ci;
+  const generic = ci;
+  const compiled = ci && !(opts.termsFile && existsSync(opts.termsFile))
+    ? []
+    : compileTerms(loadTerms(opts.termsFile));
   const termsAbs = opts.termsFile ? resolve(opts.termsFile) : '';
   const hits = [];
   const repo = isGitRepo(repoDir);
@@ -136,7 +159,7 @@ export function checkPrivate(opts) {
     for (const buf of contents) {
       if (isBinary(buf)) continue;
       const local = [];
-      scanText(buf.toString('utf8'), file, compiled, local);
+      scanText(buf.toString('utf8'), file, compiled, local, generic);
       for (const h of local) {
         const key = `${h.line}:${h.term}`;
         if (!seen.has(key)) {
@@ -152,7 +175,7 @@ export function checkPrivate(opts) {
     const refs = git(repoDir, ['for-each-ref', '--count=1']).toString('utf8').trim();
     if (refs) {
       const log = git(repoDir, ['log', '--all', '--format=%B']).toString('utf8');
-      scanText(log, 'commit-message', compiled, hits);
+      scanText(log, 'commit-message', compiled, hits, generic);
     }
   }
   return hits;
@@ -178,6 +201,7 @@ const mask = (t) => `${[...t][0]}***`;
 function main() {
   const repoDir = resolve(fileURLToPath(new URL('..', import.meta.url)));
   const termsFile = process.env.PRIVATE_TERMS_FILE || resolve(repoDir, '..', 'private-terms.txt');
+  const ci = process.argv.includes('--ci');
   let hits;
   try {
     const i = process.argv.indexOf('--message-file');
@@ -186,7 +210,7 @@ function main() {
       if (!messageFile) throw new Error('--message-file needs a path');
       hits = checkMessageFile({ messageFile, termsFile });
     } else {
-      hits = checkPrivate({ repoDir, termsFile });
+      hits = checkPrivate({ repoDir, termsFile, ci });
     }
   } catch (e) {
     console.error(`check-private: ${e.message}`);
