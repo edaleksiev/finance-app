@@ -15,6 +15,7 @@ import {
 import { SyncEngine } from '../sync/engine';
 import type { Session } from '../vault/vault';
 import { errorKey } from './errors';
+import { clearPin, enablePin } from './pin';
 import { go } from './router';
 
 export interface AppState {
@@ -119,15 +120,17 @@ export function lock(): void {
 }
 
 /** Builds and starts the sync engine for an unlocked session. Does not navigate. */
-export async function startSession(session: Session, o: { loginCode?: string } = {}): Promise<void> {
+export async function startSession(session: Session, o: { loginCode?: string; pin?: { pin: string; password: string } } = {}): Promise<void> {
   const settings = state.settings;
-  if (!state.configured) {
-    saveDeviceSettings(settings); // no-op in ephemeral mode
-    set({ configured: true });
-  }
   if (o.loginCode && settings.mode === 'trusted') {
     try {
-      await deviceCache()?.set('login', o.loginCode);
+      const dc = deviceCache();
+      if (dc) {
+        // a PIN seals the password of the login it was set for: a different login code invalidates it
+        if ((await dc.get<string>('login')) !== o.loginCode) await clearPin(dc);
+        await dc.set('login', o.loginCode);
+        if (o.pin) await enablePin(dc, o.pin.pin, o.pin.password);
+      }
     } catch {
       /* storage unavailable: the code just is not remembered */
     }
@@ -155,6 +158,11 @@ export async function startSession(session: Session, o: { loginCode?: string } =
 export function chooseMode(mode: DeviceMode): void {
   const lang = state.settings.lang;
   if (mode === 'ephemeral') {
+    try {
+      localStorage.removeItem('app.device'); // an earlier trusted choice must not survive
+    } catch {
+      /* storage unavailable */
+    }
     set({ settings: ephemeralSettings(lang), configured: true });
   } else {
     const settings: DeviceSettings = { ...state.settings, mode: 'trusted' };
@@ -166,8 +174,20 @@ export function chooseMode(mode: DeviceMode): void {
 export function changeLang(lang: Lang): void {
   setLang(lang);
   const settings = { ...state.settings, lang };
-  saveDeviceSettings(settings);
+  if (state.configured) saveDeviceSettings(settings); // never persist before the device type was chosen
   set({ settings });
+}
+
+export function setNotice(notice?: MsgKey): void {
+  set({ notice });
+}
+
+let onboarding = false;
+/** While the setup wizard shows secrets after the session started, the route must not be redirected. */
+export function setOnboarding(v: boolean): void {
+  onboarding = v;
+  version++;
+  for (const f of [...subs]) f();
 }
 
 export function dismissNotice(): void {
@@ -189,6 +209,7 @@ export function resetStoreForTests(): void {
   state.engine?.stop();
   devCache = null;
   state = initial();
+  onboarding = false;
   version++;
   for (const f of [...subs]) f();
 }
@@ -204,5 +225,5 @@ export function useApp() {
       subs.delete(f);
     };
   }, []);
-  return { ...state, lock, startSession, chooseMode, changeLang, dismissNotice, forgetDevice, deviceCache };
+  return { ...state, onboarding, lock, startSession, chooseMode, changeLang, dismissNotice, forgetDevice, deviceCache };
 }

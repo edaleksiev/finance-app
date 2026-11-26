@@ -9,6 +9,7 @@ export const en = {
   'common.language': 'Language',
   'common.lock': 'Lock',
   'common.dismiss': 'Dismiss',
+  'common.writeDown': 'Write this down. Copying is not offered on a shared computer because the clipboard is not private.',
   'lang.en': 'English',
   'lang.tr': 'Türkçe',
 

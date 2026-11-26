@@ -4,9 +4,10 @@ import { IDBFactory } from 'fake-indexeddb';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/preact';
 import { App } from '../../src/ui/App';
-import { getState, lock, resetStoreForTests, startSession } from '../../src/ui/store';
+import { chooseMode, deviceCache, getState, lock, resetStoreForTests, startSession } from '../../src/ui/store';
 import { setRemoteFactoryForTests } from '../../src/ui/remoteFactory';
 import { enablePin, hasPin, unlockWithPin } from '../../src/ui/pin';
+import { SyncEngine } from '../../src/sync/engine';
 import { MemoryRemote } from '../../src/storage/memoryRemote';
 import { MemoryCache } from '../../src/storage/cache';
 import { PBKDF2_ITERATIONS } from '../../src/crypto/kdf';
@@ -34,15 +35,18 @@ beforeEach(async () => {
   });
 });
 afterEach(() => {
+  vi.restoreAllMocks();
   cleanup();
   vi.useRealTimers();
 });
 
+const own = async () => fireEvent.click(await screen.findByText('This is my own device'));
 const fill = (label: RegExp | string, value: string) => fireEvent.input(screen.getByLabelText(label), { target: { value } });
 
 describe('lock', () => {
   it('auto-locks after 10 minutes without activity', async () => {
     location.hash = '#/s/abc';
+    chooseMode('trusted');
     render(<App />);
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'] });
     await startSession(vault.session);
@@ -136,12 +140,49 @@ describe('lock', () => {
   });
 });
 
+describe('unconfigured device', () => {
+  it('switching language then choosing shared mode persists nothing and never opens IndexedDB', async () => {
+    const open = vi.spyOn(indexedDB, 'open');
+    render(<App />);
+    fireEvent.change(await screen.findByLabelText('Language'), { target: { value: 'tr' } });
+    await screen.findByText('Bu benim kendi cihazım');
+    expect(localStorage.length).toBe(0);
+    fireEvent.click(screen.getByText('Ortak veya iş bilgisayarı (iz bırakma)'));
+    await screen.findByLabelText('Giriş kodu');
+    expect(localStorage.length).toBe(0);
+    expect(open).not.toHaveBeenCalled();
+  });
+  it('removes a stale trusted setting when shared mode is chosen', async () => {
+    localStorage.setItem('app.device', 'x');
+    render(<App />);
+    fireEvent.click(await screen.findByText('Shared or work computer (leave no trace)'));
+    await screen.findByLabelText('Login code');
+    expect(localStorage.getItem('app.device')).toBeNull();
+  });
+  it('shows the device choice first on #/join, then the join screen', async () => {
+    location.hash = '#/join';
+    render(<App />);
+    expect(await screen.findByText('Where are you using this app?')).toBeTruthy();
+    await own();
+    expect(await screen.findByLabelText('Invite code')).toBeTruthy();
+  });
+  it('redirects a signed-in user away from #/join', async () => {
+    chooseMode('ephemeral');
+    await startSession(vault.session);
+    location.hash = '#/join';
+    render(<App />);
+    expect(await screen.findByText('Spaces')).toBeTruthy();
+    await waitFor(() => expect(location.hash).toBe('#/'));
+  });
+});
+
 describe('setup wizard', () => {
   it('creates a vault, records default categories, shows phrase and login code', async () => {
     const fresh = new MemoryRemote();
     setRemoteFactoryForTests(() => fresh);
     location.hash = '#/setup';
     render(<App />);
+    await own();
     fireEvent.click(await screen.findByRole('button', { name: 'Next' })); // language
     await screen.findByLabelText('Repository owner');
     fill('Repository owner', 'owner1');
@@ -171,16 +212,50 @@ describe('setup wizard', () => {
     fireEvent.click(cont);
     await screen.findByText('Your login code');
     expect(screen.getByRole('button', { name: 'Copy' })).toBeTruthy();
+    await waitFor(() => expect(getState().engine).toBeDefined());
     const { engine, session } = getState();
     await engine!.syncOnce();
     const personal = Object.keys(session!.keyFile.spaces).find((id) => id !== session!.keyFile.adminSpaceId)!;
     expect(Object.keys(engine!.state(personal).category)).toHaveLength(15);
   });
 
+  it('still shows the recovery phrase when seeding categories fails', async () => {
+    const fresh = new MemoryRemote();
+    setRemoteFactoryForTests(() => fresh);
+    const orig = SyncEngine.prototype.record;
+    vi.spyOn(SyncEngine.prototype, 'record').mockImplementation(function (this: SyncEngine, sp, e) {
+      if (e.type === 'category') return Promise.reject(new Error('boom'));
+      return orig.call(this, sp, e);
+    });
+    location.hash = '#/setup';
+    render(<App />);
+    await own();
+    fireEvent.click(await screen.findByRole('button', { name: 'Next' }));
+    await screen.findByLabelText('Repository owner');
+    fill('Repository owner', 'o');
+    fill('Repository name', 'r');
+    fill('Access token', 't');
+    fireEvent.click(screen.getByRole('button', { name: 'Check repository' }));
+    await screen.findByText('The repository is private and reachable.');
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    await screen.findByLabelText('Display name');
+    fill('Display name', 'User A');
+    fill('New password', PW);
+    fill('Repeat password', PW);
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    await screen.findByLabelText('Space name');
+    fill('Space name', 'Space 1');
+    fireEvent.click(screen.getByRole('button', { name: 'Create' }));
+    await screen.findByText('Your recovery phrase', {}, { timeout: 8000 });
+    expect(await screen.findByText(/Something went wrong/, {}, { timeout: 5000 })).toBeTruthy();
+    vi.restoreAllMocks();
+  });
+
   it('refuses a public repository', async () => {
     setRemoteFactoryForTests(() => new MemoryRemote({ isPrivate: false }));
     location.hash = '#/setup';
     render(<App />);
+    await own();
     fireEvent.click(await screen.findByRole('button', { name: 'Next' }));
     await screen.findByLabelText('Repository owner');
     fill('Repository owner', 'o');
@@ -197,6 +272,7 @@ describe('join', () => {
     const inv = await createInvite(vault.session, { displayName: 'User B', spaceIds: [] });
     location.hash = '#/join';
     render(<App />);
+    await own();
     fill('Invite code', inv.code);
     fill('Secret', inv.secret.toLowerCase().replace('-', ' '));
     expect(await screen.findByText(`Reads as: ${inv.secret}`)).toBeTruthy();
@@ -209,7 +285,79 @@ describe('join', () => {
   });
 });
 
+describe('pin invalidation', () => {
+  it('a different login code removes the old PIN', async () => {
+    chooseMode('trusted');
+    const dc = deviceCache()!;
+    await dc.set('login', 'old-code');
+    await enablePin(dc, '123456', PW);
+    await startSession(vault.session, { loginCode: 'new-code' });
+    expect(await hasPin(dc)).toBe(false);
+    expect(await dc.get('login')).toBe('new-code');
+  });
+  it('the same login code keeps the PIN', async () => {
+    chooseMode('trusted');
+    const dc = deviceCache()!;
+    await dc.set('login', 'same');
+    await enablePin(dc, '123456', PW);
+    await startSession(vault.session, { loginCode: 'same' });
+    expect(await hasPin(dc)).toBe(true);
+  });
+  it('unticking Remember deletes the stored login code', async () => {
+    chooseMode('trusted');
+    await deviceCache()!.set('login', vault.loginCode);
+    render(<App />);
+    fireEvent.click(await screen.findByText('Use a different login code'));
+    fill('Login code', vault.loginCode);
+    fill('Password', PW);
+    fireEvent.click(screen.getByLabelText('Remember the login code on this device'));
+    fireEvent.click(screen.getByRole('button', { name: 'Unlock' }));
+    await screen.findByText('Space 1', {}, { timeout: 5000 });
+    expect(await deviceCache()!.get('login')).toBeUndefined();
+  });
+});
+
+describe('copy buttons', () => {
+  it('are hidden in shared mode', async () => {
+    const fresh = new MemoryRemote();
+    setRemoteFactoryForTests(() => fresh);
+    location.hash = '#/join';
+    const inv = await createInvite(vault.session, { displayName: 'User B', spaceIds: [] });
+    setRemoteFactoryForTests(() => remote);
+    render(<App />);
+    fireEvent.click(await screen.findByText('Shared or work computer (leave no trace)'));
+    fill('Invite code', inv.code);
+    fill('Secret', inv.secret);
+    fill('New password', 'another password 1');
+    fill('Repeat password', 'another password 1');
+    fireEvent.click(screen.getByRole('button', { name: 'Join' }));
+    await screen.findByText('Your login code', {}, { timeout: 8000 });
+    expect(screen.queryByRole('button', { name: 'Copy' })).toBeNull();
+    expect(screen.getByText(/Write this down/)).toBeTruthy();
+  });
+});
+
 describe('recovery', () => {
+  it('drops the recovery session after 10 minutes idle', async () => {
+    render(<App />);
+    fireEvent.click(await screen.findByText('Shared or work computer (leave no trace)'));
+    fireEvent.click(await screen.findByRole('button', { name: 'Use recovery phrase' }));
+    await screen.findByLabelText('Recovery phrase');
+    fill('Repository owner', 'owner1');
+    fill('Repository name', 'repo1');
+    fill('Access token', 'tok-1');
+    fill('Recovery phrase', vault.recoveryPhrase);
+    fireEvent.click(screen.getByRole('button', { name: 'Recover' }));
+    await screen.findByRole('heading', { name: 'Set a new password' }, { timeout: 8000 });
+    await new Promise((r) => setTimeout(r, 50)); // let the idle effect register
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    window.dispatchEvent(new Event('pointerdown')); // re-arms the idle timer with the fake clock
+    act(() => {
+      vi.advanceTimersByTime(10 * 60_000 + 1);
+    });
+    vi.useRealTimers();
+    expect(await screen.findByRole('heading', { name: 'Recovery' })).toBeTruthy();
+  });
   it('forces a new password after unlocking with the recovery phrase', async () => {
     render(<App />);
     fireEvent.click(screen.getByText('Shared or work computer (leave no trace)'));

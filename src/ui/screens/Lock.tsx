@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'preact/hooks';
 import { t, type MsgKey } from '../../i18n';
 import { changePassword, unlock, unlockWithRecovery, type Session } from '../../vault/vault';
-import { Card, checkPasswords, CopyBox, ErrorLine, Field, LangSwitch } from '../components/bits';
+import { Card, checkPasswords, CopyBox, ErrorLine, Field, LangSwitch, useIdleExpiry } from '../components/bits';
 import { errorKey } from '../errors';
 import { clearPin, enablePin, hasPin, PinError, unlockWithPin, validPin } from '../pin';
 import { getRemoteFactory } from '../remoteFactory';
@@ -16,7 +16,7 @@ export function Lock() {
   return <LockMain onRecovery={() => setView('recovery')} />;
 }
 
-function ModeChoice() {
+export function ModeChoice() {
   const app = useApp();
   return (
     <Card title={t('lock.modeQuestion')}>
@@ -79,8 +79,18 @@ function LockMain({ onRecovery }: { onRecovery: () => void }) {
 
   const useStored = trusted && !!stored && !otherCode;
 
-  async function finish(session: Session, loginCode: string) {
-    await app.startSession(session, { loginCode: trusted && (remember || useStored) ? loginCode : undefined });
+  async function finish(session: Session, loginCode: string, pinToSet = '', password = '') {
+    if (cache && trusted && !remember && !useStored) {
+      try {
+        await cache.del('login');
+        await clearPin(cache);
+      } catch {
+        /* storage unavailable */
+      }
+    }
+    await app.startSession(session, { loginCode: trusted && (remember || useStored) ? loginCode : undefined,
+      pin: trusted && pinToSet && (remember || useStored) ? { pin: pinToSet, password } : undefined,
+    });
     go('/');
   }
 
@@ -98,12 +108,11 @@ function LockMain({ onRecovery }: { onRecovery: () => void }) {
       if (cache && trusted) {
         try {
           if (!useStored) await clearPin(cache); // a PIN belongs to the login it was set for
-          if (wantPin && (remember || useStored)) await enablePin(cache, wantPin, password);
         } catch {
           /* storage unavailable: no PIN */
         }
       }
-      await finish(session, loginCode.trim());
+      await finish(session, loginCode.trim(), wantPin, password);
     } catch (e) {
       setErr(errorKey(e, 'password'));
     } finally {
@@ -216,6 +225,15 @@ function Recovery({ onBack }: { onBack: () => void }) {
   const [pw2, setPw2] = useState('');
   const [err, setErr] = useState<MsgKey | ''>('');
   const [busy, setBusy] = useState(false);
+
+  useIdleExpiry(!!session, () => {
+    setSession(null);
+    setLoginCode('');
+    setPw('');
+    setPw2('');
+    setToken('');
+    setPhrase('');
+  });
 
   async function recover() {
     if (!owner.trim() || !repo.trim() || !token.trim() || !phrase.trim()) return setErr('err.required');

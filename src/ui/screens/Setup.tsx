@@ -1,4 +1,4 @@
-import { useState } from 'preact/hooks';
+import { useEffect, useState } from 'preact/hooks';
 import { t, type MsgKey } from '../../i18n';
 import { defaultCategories } from '../../domain/defaults';
 import { newId } from '../../core/ids';
@@ -7,7 +7,7 @@ import { Card, checkPasswords, CopyBox, ErrorLine, Field, LangSwitch } from '../
 import { errorKey } from '../errors';
 import { getRemoteFactory } from '../remoteFactory';
 import { go } from '../router';
-import { getState, useApp } from '../store';
+import { getState, setNotice, setOnboarding, useApp } from '../store';
 
 const TOTAL = 4;
 
@@ -27,6 +27,11 @@ export function Setup() {
   const [day, setDay] = useState('26');
   const [err, setErr] = useState<MsgKey | ''>('');
   const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    setOnboarding(true);
+    return () => setOnboarding(false);
+  }, []);
   const [phrase, setPhrase] = useState('');
   const [loginCode, setLoginCode] = useState('');
   const [wrote, setWrote] = useState(false);
@@ -84,16 +89,21 @@ export function Setup() {
         password: pw,
         firstSpace: { name: space.trim(), currency: currency.trim().toUpperCase(), periodStartDay: d },
       });
-      await app.startSession(res.session, { loginCode: res.loginCode });
-      const { engine } = getState();
-      const personal = Object.keys(res.session.keyFile.spaces).find((id) => id !== res.session.keyFile.adminSpaceId);
-      if (engine && personal) {
-        for (const c of defaultCategories(app.settings.lang)) await engine.record(personal, { op: 'put', type: 'category', key: newId(), data: { ...c } });
-        await engine.syncOnce();
-      }
+      // the vault exists now: show the secrets first, whatever happens next
       setPhrase(res.recoveryPhrase);
       setLoginCode(res.loginCode);
       setStep(4);
+      try {
+        await app.startSession(res.session, { loginCode: res.loginCode });
+        const { engine } = getState();
+        const personal = Object.keys(res.session.keyFile.spaces).find((id) => id !== res.session.keyFile.adminSpaceId);
+        if (engine && personal) {
+          for (const c of defaultCategories(app.settings.lang)) await engine.record(personal, { op: 'put', type: 'category', key: newId(), data: { ...c } });
+          await engine.syncOnce();
+        }
+      } catch (e) {
+        setNotice(errorKey(e));
+      }
     } catch (e) {
       setErr(errorKey(e));
     } finally {
@@ -194,7 +204,10 @@ export function Setup() {
           <input type="checkbox" checked={wrote} onChange={(e) => setWrote(e.currentTarget.checked)} />
           <span>{t('setup.wroteDown')}</span>
         </label>
-        <button type="button" disabled={!wrote} onClick={() => setStep(5)}>{t('common.continue')}</button>
+        <button type="button" disabled={!wrote} onClick={() => {
+          setPhrase('');
+          setStep(5);
+        }}>{t('common.continue')}</button>
       </Card>
     );
   }

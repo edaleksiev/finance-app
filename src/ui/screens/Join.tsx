@@ -2,7 +2,7 @@ import { useState } from 'preact/hooks';
 import { t, type MsgKey } from '../../i18n';
 import { formatSecret, normalizeSecret } from '../../vault/codes';
 import { acceptInvite, type Session } from '../../vault/vault';
-import { Card, checkPasswords, CopyBox, ErrorLine, Field, LangSwitch } from '../components/bits';
+import { Card, checkPasswords, CopyBox, ErrorLine, Field, LangSwitch, useIdleExpiry } from '../components/bits';
 import { errorKey } from '../errors';
 import { getRemoteFactory } from '../remoteFactory';
 import { go } from '../router';
@@ -17,6 +17,14 @@ export function Join() {
   const [err, setErr] = useState<MsgKey | ''>('');
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState<{ session: Session; loginCode: string } | null>(null);
+
+  useIdleExpiry(!!done, () => {
+    setDone(null);
+    setPw('');
+    setPw2('');
+    setCode('');
+    setSecret('');
+  });
 
   const norm = normalizeSecret(secret);
 

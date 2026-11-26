@@ -1,6 +1,7 @@
 import type { ComponentChildren } from 'preact';
-import { useState } from 'preact/hooks';
+import { useEffect, useState } from 'preact/hooks';
 import { t, type MsgKey } from '../../i18n';
+import { AUTO_LOCK_MS, getState } from '../store';
 
 export function Field(p: {
   label: string;
@@ -54,9 +55,13 @@ export function Card(p: { title: string; children: ComponentChildren }) {
 
 export function CopyBox({ text }: { text: string }) {
   const [done, setDone] = useState(false);
+  const ephemeral = getState().settings.mode === 'ephemeral';
   return (
     <div class="copybox">
       <textarea readOnly rows={4} value={text} onFocus={(e) => e.currentTarget.select()} />
+      {ephemeral ? (
+        <p class="note">{t('common.writeDown')}</p>
+      ) : (
       <button
         type="button"
         onClick={async () => {
@@ -70,6 +75,7 @@ export function CopyBox({ text }: { text: string }) {
       >
         {done ? t('common.copied') : t('common.copy')}
       </button>
+      )}
     </div>
   );
 }
@@ -91,4 +97,22 @@ export function checkPasswords(pw: string, again: string): MsgKey | null {
   if (pw.length < 10) return 'err.passwordShort';
   if (pw !== again) return 'err.passwordMismatch';
   return null;
+}
+
+/** While `active`, calls `onExpire` after 10 minutes without pointer/key/touch activity. */
+export function useIdleExpiry(active: boolean, onExpire: () => void): void {
+  useEffect(() => {
+    if (!active) return;
+    let timer = setTimeout(onExpire, AUTO_LOCK_MS);
+    const bump = () => {
+      clearTimeout(timer);
+      timer = setTimeout(onExpire, AUTO_LOCK_MS);
+    };
+    const evs = ['pointerdown', 'keydown', 'touchstart'] as const;
+    for (const e of evs) window.addEventListener(e, bump, { passive: true, capture: true });
+    return () => {
+      clearTimeout(timer);
+      for (const e of evs) window.removeEventListener(e, bump, { capture: true });
+    };
+  }, [active]);
 }
