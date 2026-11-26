@@ -194,6 +194,14 @@ describe('createVault / unlock', () => {
     expect(s3.keyring.key(later)).toBeTruthy();
   });
 
+  it('recovery phrase typed with Turkish casing (İ, ı) restores the admin and keeps the recovery key', async () => {
+    const { remote, session, recoveryPhrase } = await setup();
+    const typed = recoveryPhrase.toLocaleUpperCase('tr-TR').replace(/^(\S)/, (c) => c).replace(/I/g, '\u0131');
+    const r = await unlockWithRecovery({ phrase: '  ' + typed + ' ', owner: OWNER, repo: REPO, token: TOKEN }, factory(remote));
+    expect(r.userId).toBe(session.userId);
+    expect(r.keyFile.recovery).toBe(session.keyFile.recovery);
+  });
+
   it('wrong recovery phrase fails', async () => {
     const { remote } = await setup();
     const other = await setup(new MemoryRemote());

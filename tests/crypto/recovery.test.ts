@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { newRecovery, recoveryKey } from '../../src/crypto/recovery';
+import { newRecovery, normalizePhrase, recoveryKey } from '../../src/crypto/recovery';
 import { open, seal } from '../../src/crypto/aead';
 import { wordlist } from '@scure/bip39/wordlists/english.js';
 
@@ -23,6 +23,20 @@ describe('recovery', () => {
     const env = await seal(key, 7, 'recovery');
     const messy = '  ' + phrase.toUpperCase().split(' ').join(' \n\t ') + ' ';
     expect(await open(await recoveryKey(messy), env, 'recovery')).toBe(7);
+  });
+
+  it('normalizePhrase handles Turkish keyboard casing (dotted capital I, dotless i)', () => {
+    expect(normalizePhrase('  \u0130nvest   f\u0131x\n\tAbout ')).toBe('invest fix about');
+    expect(normalizePhrase('\u0130CE')).toBe('ice');
+  });
+
+  it('a phrase typed with Turkish casing still opens', async () => {
+    const { phrase, key } = await newRecovery();
+    const env = await seal(key, 9, 'recovery');
+    const upperTr = phrase.toLocaleUpperCase('tr-TR'); // i → İ
+    const dotless = phrase.replace(/i/g, '\u0131'); // i → ı
+    const leading = phrase.split(' ').map((w) => (w[0] === 'i' ? '\u0130' + w.slice(1) : w[0].toUpperCase() + w.slice(1))).join(' ');
+    for (const v of [upperTr, dotless, leading]) expect(await open(await recoveryKey(v), env, 'recovery')).toBe(9);
   });
 
   it('one changed word throws invalid phrase', async () => {

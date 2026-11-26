@@ -6,7 +6,7 @@ import type { Currency } from '../core/money';
 import { DecryptError, exportKey, generateKey, importKey, importRawAesKey, open, seal, type Envelope } from '../crypto/aead';
 import { generateKeyPair, openFrom, sealTo } from '../crypto/ecdh';
 import { deriveKey, newSalt, PBKDF2_ITERATIONS } from '../crypto/kdf';
-import { newRecovery, recoveryKey } from '../crypto/recovery';
+import { newRecovery, normalizePhrase, recoveryKey } from '../crypto/recovery';
 import type { ID, InviteRec, SpaceMeta, SpaceState, UserRec } from '../domain/types';
 import { MemoryCache } from '../storage/cache';
 import { RemoteError, type RemoteStore } from '../storage/remote';
@@ -651,7 +651,7 @@ export async function unlockWithRecovery(
     kf.token = o.token;
     kf.owner = o.owner;
     kf.repo = o.repo;
-    const raw = mnemonicToEntropy(o.phrase.trim().toLowerCase().split(/\s+/).join(' '), wordlist);
+    const raw = mnemonicToEntropy(normalizePhrase(o.phrase), wordlist);
     kf.recovery = toB64url(raw);
     raw.fill(0);
     // no password key until the admin sets a new password with changePassword()

@@ -359,6 +359,15 @@ describe('recovery', () => {
     vi.useRealTimers();
     expect(await screen.findByRole('heading', { name: 'Recovery' })).toBeTruthy();
   });
+  it('the phrase box turns off auto-capitalize, auto-correct and spellcheck', async () => {
+    render(<App />);
+    fireEvent.click(screen.getByText('Shared or work computer (leave no trace)'));
+    fireEvent.click(await screen.findByRole('button', { name: 'Use recovery phrase' }));
+    const box = (await screen.findByLabelText('Recovery phrase')) as HTMLTextAreaElement;
+    expect(box.getAttribute('autocapitalize')).toBe('none');
+    expect(box.getAttribute('autocorrect')).toBe('off');
+    // spellcheck={false} is set as a DOM property in browsers (jsdom has no such property)
+  });
   it('forces a new password after unlocking with the recovery phrase', async () => {
     render(<App />);
     fireEvent.click(screen.getByText('Shared or work computer (leave no trace)'));

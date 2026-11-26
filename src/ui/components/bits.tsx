@@ -18,7 +18,7 @@ export function Field(p: {
       <label>
         <span>{p.label}</span>
       {p.multiline ? (
-        <textarea rows={3} value={p.value} autoComplete="off" spellcheck={false} onInput={(e) => p.onInput(e.currentTarget.value)} />
+        <textarea rows={3} value={p.value} autoComplete="off" spellcheck={false} autocapitalize="none" autocorrect="off" onInput={(e) => p.onInput(e.currentTarget.value)} />
       ) : (
         <input
           type={(p.type ?? 'text') as 'text'}

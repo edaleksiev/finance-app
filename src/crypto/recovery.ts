@@ -6,8 +6,18 @@ import { importRawAesKey } from './aead';
 const ENTROPY_BYTES = 32;
 const WORDS = 24;
 
-function normalize(phrase: string): string {
-  return phrase.trim().toLowerCase().split(/\s+/).join(' ');
+/**
+ * Canonical form of a typed phrase: lower case, without the combining dot that 'İ'.toLowerCase() leaves
+ * (U+0307), dotless 'ı' mapped to 'i' (Turkish keyboards), whitespace trimmed and collapsed.
+ */
+export function normalizePhrase(phrase: string): string {
+  return phrase
+    .toLowerCase()
+    .replace(/\u0307/g, '')
+    .replace(/\u0131/g, 'i')
+    .trim()
+    .split(/\s+/)
+    .join(' ');
 }
 
 export async function newRecovery(): Promise<{ phrase: string; key: CryptoKey }> {
@@ -22,7 +32,7 @@ export async function newRecovery(): Promise<{ phrase: string; key: CryptoKey }>
 export async function recoveryKey(phrase: string): Promise<CryptoKey> {
   let entropy: Uint8Array;
   try {
-    const norm = normalize(typeof phrase === 'string' ? phrase : '');
+    const norm = normalizePhrase(typeof phrase === 'string' ? phrase : '');
     if (norm.split(' ').length !== WORDS) throw 0;
     entropy = mnemonicToEntropy(norm, wordlist);
     if (entropy.length !== ENTROPY_BYTES) throw 0;
