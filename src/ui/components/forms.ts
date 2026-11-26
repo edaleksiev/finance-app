@@ -1,4 +1,6 @@
 import { useRef, useState } from 'preact/hooks';
+import type { MsgKey } from '../../i18n';
+import { errorKey } from '../errors';
 
 export const validDate = (d: string): boolean =>
   /^\d{4}-\d{2}-\d{2}$/.test(d) && !Number.isNaN(Date.parse(d + 'T00:00:00Z')) && new Date(d + 'T00:00:00Z').toISOString().slice(0, 10) === d;
@@ -40,4 +42,27 @@ export function useSaver() {
     }
   };
   return { run, busy, err, clearErr: () => setErr(false) };
+}
+
+/** Like useSaver, but keeps the translated message key of the failure. One task at a time. */
+export function useTask() {
+  const inflight = useRef(false);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<MsgKey | ''>('');
+  const run = async <T,>(fn: () => Promise<T>, ctx?: Parameters<typeof errorKey>[1]): Promise<{ ok: true; value: T } | { ok: false }> => {
+    if (inflight.current) return { ok: false };
+    inflight.current = true;
+    setBusy(true);
+    setErr('');
+    try {
+      return { ok: true, value: await fn() };
+    } catch (e) {
+      setErr(errorKey(e, ctx));
+      return { ok: false };
+    } finally {
+      inflight.current = false;
+      setBusy(false);
+    }
+  };
+  return { run, busy, err, setErr };
 }

@@ -31,6 +31,7 @@ export function Home() {
         </ul>
       )}
       {session.keyFile.adminSpaceId ? <a href="#/overview">{t('dash.overview')}</a> : null}
+      <a href="#/settings">{t('settings.title')}</a>
       <div class="row">
         <button type="button" onClick={() => app.lock()}>
           {t('common.lock')}

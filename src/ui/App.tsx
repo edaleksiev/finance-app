@@ -5,6 +5,8 @@ import { Categories } from './screens/Categories';
 import { Currency } from './screens/Currency';
 import { Dashboard } from './screens/Dashboard';
 import { Overview } from './screens/Overview';
+import { People } from './screens/People';
+import { Settings } from './screens/Settings';
 import { go, useRoute } from './router';
 import { useApp } from './store';
 import { Home } from './screens/Home';
@@ -25,12 +27,14 @@ export function App() {
   const locked = !signedIn && !OPEN.has(route.name);
   const first = app.session ? userSpaceIds(app.session)[0] : undefined;
   const rootLike = signedIn && route.name === 'home';
+  const admin = app.session?.role === 'admin';
   const leave = signedIn && OPEN.has(route.name) && !(app.onboarding && route.name === 'setup');
 
   useEffect(() => {
     if (locked && app.configured) go('/lock');
+    else if (signedIn && route.name === 'people' && !admin) go('/');
     else if (leave || (rootLike && first)) go(first ? `/s/${encodeURIComponent(first)}` : '/');
-  }, [locked, leave, rootLike, first, app.configured]);
+  }, [locked, leave, rootLike, first, app.configured, signedIn, route.name, admin]);
 
   const spaceOk = !!app.session && userSpaceIds(app.session).includes(route.params.spaceId ?? '');
   let body;
@@ -46,6 +50,8 @@ export function App() {
   else if (route.name === 'debts' && spaceOk) body = <Debts key={route.params.spaceId + (route.query.id ?? '')} spaceId={route.params.spaceId} debtId={route.query.id} />;
   else if (route.name === 'recurring' && spaceOk) body = <Recurring key={route.params.spaceId} spaceId={route.params.spaceId} />;
   else if (route.name === 'currency' && spaceOk) body = <Currency key={route.params.spaceId} spaceId={route.params.spaceId} />;
+  else if (route.name === 'settings') body = <Settings />;
+  else if (route.name === 'people') body = admin ? <People /> : null; // members are redirected by the effect
   else if (route.name === 'overview') body = <Overview />;
   else if (rootLike && first) body = null; // redirecting to the first space
   else body = <Home />; // space switcher; later tasks add the other screens

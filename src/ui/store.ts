@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'preact/hooks';
-import { DEFAULT_FORMAT } from '../core/money';
+import { DEFAULT_FORMAT, type NumberFormat } from '../core/money';
 import { newId } from '../core/ids';
 import { setLang, type Lang, type MsgKey } from '../i18n';
 import { IdbCache, makeCache, type LocalCache } from '../storage/cache';
@@ -13,9 +13,10 @@ import {
   type WipeResult,
 } from '../storage/deviceSettings';
 import { SyncEngine } from '../sync/engine';
-import type { Session } from '../vault/vault';
+import { syncGrants, updateToken, type GrantResult, type Session } from '../vault/vault';
 import { errorKey } from './errors';
 import { clearPin, enablePin } from './pin';
+import { getRemoteFactory } from './remoteFactory';
 import { go } from './router';
 
 export interface AppState {
@@ -25,6 +26,8 @@ export interface AppState {
   /** false until the device type was chosen (or loaded from storage) */
   configured: boolean;
   notice?: MsgKey;
+  /** admin only: result of the last grant sync (pending / mismatched members) */
+  grants?: GrantResult;
 }
 
 export const AUTO_LOCK_MS = 10 * 60_000;
@@ -115,7 +118,7 @@ function disarm(): void {
 export function lock(): void {
   state.engine?.stop();
   disarm();
-  set({ session: undefined, engine: undefined, notice: undefined });
+  set({ session: undefined, engine: undefined, notice: undefined, grants: undefined });
   go('/lock');
 }
 
@@ -153,6 +156,82 @@ export async function startSession(session: Session, o: { loginCode?: string; pi
   set({ session, engine, notice });
   arm();
   engine.start();
+  if (session.role === 'admin') void refreshGrants();
+}
+
+/** Admin only: writes missing grants and keeps the result for the People screen. Never throws. */
+export async function refreshGrants(): Promise<GrantResult | undefined> {
+  const session = state.session;
+  if (!session || session.role !== 'admin') return undefined;
+  try {
+    const grants = await syncGrants(session);
+    if (state.session === session) set({ grants });
+    return grants;
+  } catch {
+    return state.grants;
+  }
+}
+
+/**
+ * The login code changed (password or token update): a remembered code is replaced and the PIN, which seals
+ * the password of the old login, is dropped. Nothing is stored if the code was not remembered.
+ */
+export async function rememberLoginCode(loginCode: string): Promise<void> {
+  try {
+    const dc = deviceCache();
+    if (!dc || (await dc.get<string>('login')) === undefined) return;
+    await clearPin(dc);
+    await dc.set('login', loginCode);
+  } catch {
+    /* storage unavailable */
+  }
+}
+
+/** Admin: stores a new access token, rebuilds the session's remote with it and restarts the engine. Returns the new login code. */
+export async function replaceToken(token: string): Promise<string> {
+  const session = state.session;
+  if (!session) throw new Error('locked');
+  const loginCode = await updateToken(session, token);
+  const { owner, repo } = session.keyFile;
+  state.engine?.stop();
+  session.remote = getRemoteFactory()(owner, repo, session.keyFile.token);
+  await rememberLoginCode(loginCode);
+  await startSession(session);
+  return loginCode;
+}
+
+export function changeNumberFormat(numberFormat: NumberFormat): void {
+  const settings = { ...state.settings, numberFormat };
+  if (state.configured) saveDeviceSettings(settings);
+  set({ settings });
+}
+
+/**
+ * Switches the device mode with a running session: the engine restarts on the matching cache.
+ * Going ephemeral first removes everything stored here; a partly failed wipe is reported, the switch still happens.
+ */
+export async function switchDeviceMode(mode: DeviceMode): Promise<WipeResult> {
+  const session = state.session;
+  let r: WipeResult = { ok: true, failed: [] };
+  state.engine?.stop();
+  if (mode === 'ephemeral') {
+    r = await wipeDevice();
+    devCache = null;
+    set({ settings: { ...ephemeralSettings(state.settings.lang), numberFormat: state.settings.numberFormat }, configured: true });
+  } else {
+    set({ settings: { ...state.settings, mode: 'trusted' }, configured: true });
+    saveDeviceSettings(state.settings);
+  }
+  if (session) await startSession(session);
+  return r;
+}
+
+/** Wipes everything stored on this device; on success the app locks. On failure the caller shows the failed steps. */
+export async function wipeThisDevice(): Promise<WipeResult> {
+  state.engine?.stop();
+  const r = await forgetDevice();
+  if (r.ok) lock();
+  return r;
 }
 
 export function chooseMode(mode: DeviceMode): void {
@@ -225,5 +304,5 @@ export function useApp() {
       subs.delete(f);
     };
   }, []);
-  return { ...state, onboarding, lock, startSession, chooseMode, changeLang, dismissNotice, forgetDevice, deviceCache };
+  return { ...state, onboarding, lock, startSession, chooseMode, changeLang, dismissNotice, forgetDevice, deviceCache, changeNumberFormat, switchDeviceMode, wipeThisDevice, replaceToken, refreshGrants, rememberLoginCode };
 }

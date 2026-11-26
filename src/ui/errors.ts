@@ -29,6 +29,8 @@ export function errorKey(e: unknown, ctx: ErrorContext = 'none'): MsgKey {
       case 'stale-session': return 'err.staleSession';
       case 'vault-exists': return 'err.vaultExists';
       case 'no-vault': return 'err.noVault';
+      case 'invalid-backup': return 'err.invalidBackup';
+      case 'space-not-empty': return 'err.spaceNotEmpty';
     }
   }
   return 'err.generic';

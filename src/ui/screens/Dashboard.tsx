@@ -8,6 +8,7 @@ import { forecastEnd } from '../../domain/forecast';
 import { pendingRecurring } from '../../domain/recurring';
 import type { ID } from '../../domain/types';
 import { t } from '../../i18n';
+import { BackupReminder } from '../components/BackupReminder';
 import { Bars } from '../components/Bars';
 import { PeriodPicker, usePeriod } from '../components/PeriodPicker';
 import { Progress } from '../components/Progress';
@@ -77,7 +78,9 @@ export function Dashboard(p: ScreenCtx & { spaceId: ID }) {
         <a href={`${base}/recurring`}>{t('dash.recurringLink')}</a>
         <a href={`${base}/categories`}>{t('dash.categories')}</a>
         <a href="#/spaces">{t('dash.spaces')}</a>
+        <a href="#/settings">{t('settings.title')}</a>
       </nav>
+      <BackupReminder />
       <PeriodPicker period={per} shift={shift} onShift={setShift} />
 
       {currencies.map((cur) => {
