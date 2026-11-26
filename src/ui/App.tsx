@@ -65,10 +65,10 @@ export function App() {
           {t(app.notice)} <button type="button" onClick={app.dismissNotice}>{t('common.dismiss')}</button>
         </div>
       ) : null}
-      {app.tokenWarning && signedIn ? (
+      {app.tokenWarning && signedIn && route.name !== 'settings' ? ( // Settings shows its own warning
         <div class="notice" role="status">
           {app.tokenWarning.days <= 0 ? t('settings.tokenExpired') : t('settings.tokenExpires', { n: app.tokenWarning.days, date: app.tokenWarning.date })}{' '}
-          {route.name !== 'settings' ? <a href="#/settings">{t('app.tokenSettingsLink')}</a> : null}{' '}
+          <a href="#/settings">{t('app.tokenSettingsLink')}</a>{' '}
           <button type="button" onClick={app.dismissTokenWarning}>{t('common.dismiss')}</button>
         </div>
       ) : null}

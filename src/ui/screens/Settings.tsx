@@ -69,6 +69,7 @@ export function Settings() {
   const tokenTask = useTask();
   const pinTask = useTask();
   const backupTask = useTask();
+  const [confirmDownload, setConfirmDownload] = useState<'readable' | 'excel' | null>(null);
   const modeTask = useTask();
   const wipeTask = useTask();
 
@@ -217,7 +218,18 @@ export function Settings() {
     });
   }
 
+  /** No-trace mode: a readable file (JSON or Excel) stays on this computer, so it needs a second tap. */
+  function askBackup(kind: 'readable' | 'encrypted' | 'excel') {
+    if (!trusted && kind !== 'encrypted') {
+      setDone('');
+      setConfirmDownload(kind);
+      return;
+    }
+    void backup(kind);
+  }
+
   async function backup(kind: 'readable' | 'encrypted' | 'excel') {
+    setConfirmDownload(null);
     setDone('');
     const r = await backupTask.run(async () => {
       let blob: Blob;
@@ -389,8 +401,8 @@ export function Settings() {
         <ErrorLine k={backupTask.err ? 'settings.backupFailed' : ''} />
         {done ? <p class="ok" role="status">{t('settings.backupDone')}</p> : null}
         <div class="stack">
-          <button type="button" disabled={backupTask.busy} onClick={() => void backup('readable')}>{t('settings.backupReadable')}</button>
-          <button type="button" disabled={backupTask.busy} onClick={() => void backup('encrypted')}>{t('settings.backupEncrypted')}</button>
+          <button type="button" disabled={backupTask.busy} onClick={() => askBackup('readable')}>{t('settings.backupReadable')}</button>
+          <button type="button" disabled={backupTask.busy} onClick={() => askBackup('encrypted')}>{t('settings.backupEncrypted')}</button>
           {spaces.length > 1 ? (
             <div class="field">
               <label>
@@ -401,8 +413,17 @@ export function Settings() {
               </label>
             </div>
           ) : null}
-          <button type="button" disabled={backupTask.busy || !selected} onClick={() => void backup('excel')}>{t('settings.backupExcel')}</button>
+          <button type="button" disabled={backupTask.busy || !selected} onClick={() => askBackup('excel')}>{t('settings.backupExcel')}</button>
         </div>
+        {confirmDownload ? (
+          <div class="note" role="alertdialog" aria-label={t('settings.downloadWarnTitle')}>
+            <p>{t('settings.downloadWarn')}</p>
+            <div class="row">
+              <button type="button" disabled={backupTask.busy} onClick={() => void backup(confirmDownload)}>{t('settings.downloadAnyway')}</button>
+              <button type="button" class="secondary" onClick={() => setConfirmDownload(null)}>{t('common.cancel')}</button>
+            </div>
+          </div>
+        ) : null}
       </section>
 
       {admin ? (

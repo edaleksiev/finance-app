@@ -222,6 +222,45 @@ describe('settings', () => {
     expect(screen.queryByText(/expires in/)).toBeNull();
   });
 
+  it('ephemeral mode: readable and Excel downloads need a second tap after a warning', async () => {
+    const created: Blob[] = [];
+    (URL as unknown as { createObjectURL: (b: Blob) => string }).createObjectURL = (b) => (created.push(b), 'blob:x');
+    (URL as unknown as { revokeObjectURL: (u: string) => void }).revokeObjectURL = () => undefined;
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined);
+    chooseMode('ephemeral');
+    await startSession(admin);
+    location.hash = '#/settings';
+    render(<App />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Download readable backup (JSON)' }));
+    expect(await screen.findByText(/stays on this computer/)).toBeTruthy();
+    expect(created).toHaveLength(0);
+    fireEvent.click(screen.getByRole('button', { name: 'Download anyway' }));
+    await waitFor(() => expect(created).toHaveLength(1));
+    await waitFor(() => expect(screen.queryByText(/stays on this computer/)).toBeNull());
+    fireEvent.click(screen.getByRole('button', { name: 'Download Excel export' }));
+    expect(await screen.findByText(/stays on this computer/)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    await new Promise((r) => setTimeout(r, 30));
+    expect(created).toHaveLength(1);
+    // the encrypted backup is not readable without the password: no warning
+    fireEvent.click(screen.getByRole('button', { name: 'Download encrypted backup' }));
+    await waitFor(() => expect(created).toHaveLength(2));
+  });
+
+  it('password fields: no autocomplete in shared-computer mode, normal hints on an own device', async () => {
+    chooseMode('ephemeral');
+    await startSession(admin);
+    location.hash = '#/settings';
+    render(<App />);
+    const pw = (await screen.findAllByLabelText('New password'))[0] as HTMLInputElement;
+    expect(pw.getAttribute('autocomplete')).toBe('off');
+    cleanup();
+    resetStoreForTests();
+    await open(admin, '#/settings');
+    const pw2 = (await screen.findAllByLabelText('New password'))[0] as HTMLInputElement;
+    expect(pw2.getAttribute('autocomplete')).toBe('new-password');
+  });
+
   it('ephemeral mode: login code is not available, no PIN section, no stored data', async () => {
     chooseMode('ephemeral');
     await startSession(admin);

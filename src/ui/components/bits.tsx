@@ -24,7 +24,8 @@ export function Field(p: {
           type={(p.type ?? 'text') as 'text'}
           value={p.value}
           inputMode={p.inputMode}
-          autoComplete={p.autoComplete ?? 'off'}
+          // shared-computer mode: never offer to save or fill passwords in this browser
+          autoComplete={p.type === 'password' && getState().settings.mode === 'ephemeral' ? 'off' : p.autoComplete ?? 'off'}
           spellcheck={false}
           autoCapitalize="off"
           onInput={(e) => p.onInput(e.currentTarget.value)}
