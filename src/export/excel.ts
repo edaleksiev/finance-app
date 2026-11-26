@@ -1,4 +1,4 @@
-import writeExcelFile from 'write-excel-file/universal';
+import { writeXlsx, XLSX_MIME } from './xlsx';
 import { getLang, setLang, t, type Lang } from '../i18n';
 import type { Period } from '../core/period';
 import { periodTotals } from '../domain/balances';
@@ -52,20 +52,12 @@ function buildSheets(state: SpaceState, periods: Period[], lang: Lang) {
   }
 }
 
-const toSheetData = (rows: Cell[][]) =>
-  rows.map((r, i) =>
-    r.map((v) => {
-      if (v === null || v === '') return null;
-      if (typeof v === 'number') return { value: v, type: Number as NumberConstructor, format: '0.00' };
-      return i === 0 ? { value: v, type: String as StringConstructor, fontWeight: 'bold' as const } : { value: v, type: String as StringConstructor };
-    }),
-  );
-
 /** Sheet 1: expense totals per category (rows) and period (columns); sheet 2: all transactions. */
 export async function exportExcel(state: SpaceState, periods: Period[], lang: Lang): Promise<Blob> {
   const { summary, transactions, names } = buildSheets(state, periods, lang);
-  return writeExcelFile([
-    { data: toSheetData(summary), sheet: names[0] },
-    { data: toSheetData(transactions), sheet: names[1] },
-  ]).toBlob();
+  const bytes = writeXlsx([
+    { name: names[0], rows: summary },
+    { name: names[1], rows: transactions },
+  ]);
+  return new Blob([bytes as BlobPart], { type: XLSX_MIME });
 }

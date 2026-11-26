@@ -28,7 +28,15 @@ async function waitForServer(): Promise<void> {
 }
 
 async function main(): Promise<void> {
-  const server = spawn('npx', ['vite', '--port', String(PORT), '--strictPort', '--host', '127.0.0.1'], { stdio: 'ignore' });
+  const server = spawn('npx', ['vite', '--port', String(PORT), '--strictPort', '--host', '127.0.0.1'], { stdio: 'ignore', detached: true });
+  // npx starts vite as a child: stop the whole process group, or a vite server outlives the test
+  const stopServer = () => {
+    try {
+      process.kill(-server.pid!, 'SIGTERM');
+    } catch {
+      /* already gone */
+    }
+  };
   let n = 0;
   const shot = async (page: Page, name: string) => {
     await page.screenshot({ path: `${SHOTS}/${String(++n).padStart(2, '0')}-${name}.png` });
@@ -145,7 +153,7 @@ async function main(): Promise<void> {
     await browser.close();
     console.log('E2E SMOKE OK (localStorage=0, indexedDB=[]):', n, 'screenshots in', SHOTS);
   } finally {
-    server.kill('SIGTERM');
+    stopServer();
   }
 }
 

@@ -1,3 +1,4 @@
+import { unzipSync, zipSync } from 'fflate';
 import readXlsxFile from 'read-excel-file/browser';
 import { parseAmount, type Minor } from '../core/money';
 import { addDays, periodOf } from '../core/period';
@@ -7,9 +8,26 @@ import type { ScreenEngine } from '../ui/ctx';
 export type Cell = string | number | Date | null;
 export interface Workbook { sheets: { name: string; rows: Cell[][] }[] }
 
+/**
+ * Unpacks the archive with fflate's synchronous unzipSync and hands the reader an uncompressed (stored) copy:
+ * the reader's own asynchronous unzip starts blob: Web Workers for larger entries, which the app's
+ * Content-Security-Policy (worker-src 'self') blocks. Stored entries are read without inflating.
+ */
+function storedCopy(bytes: Uint8Array): Uint8Array {
+  const entries = unzipSync(bytes, { filter: (f) => f.name.endsWith('.xml') || f.name.endsWith('.rels') });
+  return zipSync(entries, { level: 0 });
+}
+
 /** Reads every sheet from a local File/Blob (nothing is uploaded). Booleans become empty cells. */
 export async function readWorkbook(file: Blob): Promise<Workbook> {
-  const sheets = await readXlsxFile(file);
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  let input: Uint8Array;
+  try {
+    input = storedCopy(bytes);
+  } catch {
+    input = bytes; // not a zip archive: the reader reports it as an invalid file
+  }
+  const sheets = await readXlsxFile(input);
   return {
     sheets: sheets.map((s) => ({
       name: s.sheet,
