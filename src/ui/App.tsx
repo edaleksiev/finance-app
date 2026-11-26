@@ -11,6 +11,7 @@ import { go, useRoute } from './router';
 import { useApp } from './store';
 import { Home } from './screens/Home';
 import { Debts } from './screens/Debts';
+import { Import } from './screens/Import';
 import { Join } from './screens/Join';
 import { Lock, ModeChoice } from './screens/Lock';
 import { QuickAdd } from './screens/QuickAdd';
@@ -32,7 +33,7 @@ export function App() {
 
   useEffect(() => {
     if (locked && app.configured) go('/lock');
-    else if (signedIn && route.name === 'people' && !admin) go('/');
+    else if (signedIn && (route.name === 'people' || route.name === 'import') && !admin) go('/');
     else if (leave || (rootLike && first)) go(first ? `/s/${encodeURIComponent(first)}` : '/');
   }, [locked, leave, rootLike, first, app.configured, signedIn, route.name, admin]);
 
@@ -52,6 +53,7 @@ export function App() {
   else if (route.name === 'currency' && spaceOk) body = <Currency key={route.params.spaceId} spaceId={route.params.spaceId} />;
   else if (route.name === 'settings') body = <Settings />;
   else if (route.name === 'people') body = admin ? <People /> : null; // members are redirected by the effect
+  else if (route.name === 'import') body = admin ? <Import /> : null;
   else if (route.name === 'overview') body = <Overview />;
   else if (rootLike && first) body = null; // redirecting to the first space
   else body = <Home />; // space switcher; later tasks add the other screens

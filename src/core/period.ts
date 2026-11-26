@@ -20,7 +20,7 @@ const addMonths = (y: number, m: number, n: number): [number, number] => {
   const t = y * 12 + (m - 1) + n;
   return [Math.floor(t / 12), (t % 12) + 1];
 };
-const addDays = (s: string, n: number) => {
+export const addDays = (s: string, n: number) => {
   const dt = new Date((dayNum(s) + n) * 86400000);
   return iso(dt.getUTCFullYear(), dt.getUTCMonth() + 1, dt.getUTCDate());
 };

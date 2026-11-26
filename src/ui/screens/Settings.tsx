@@ -416,6 +416,7 @@ export function Settings() {
       {admin ? (
         <section class="section">
           <p><a href="#/people">{t('settings.people')}</a></p>
+          <p><a href="#/import">{t('settings.import')}</a></p>
         </section>
       ) : null}
 
