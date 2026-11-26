@@ -13,13 +13,14 @@ import {
   createSpace,
   createVault,
   setKdfIterationsForTests,
+  syncGrants,
   unlock,
   unlockWithRecovery,
   updateToken,
   type RemoteFactory,
   type Session,
 } from '../../src/vault/vault';
-import { decodeInvite, decodeLoginCode, encodeLoginCode, normalizeSecret } from '../../src/vault/codes';
+import { decodeInvite, decodeLoginCode, encodeInvite, encodeLoginCode, normalizeSecret } from '../../src/vault/codes';
 
 const TOKEN = 'test-token-0001';
 const OWNER = 'owner1';
@@ -77,12 +78,12 @@ async function family() {
   const base = await setup();
   const admin = base.session;
   const adminPersonal = Object.keys(admin.keyFile.spaces).find((id) => id !== admin.keyFile.adminSpaceId)!;
-  const shared = await createSpace(admin, {
+  const shared = (await createSpace(admin, {
     name: 'Space 2', kind: 'shared', currencies: ['USD'], baseCurrency: 'USD', periodStartDay: 1, memberIds: [admin.userId],
-  });
-  const personalB = await createSpace(admin, {
+  })).spaceId;
+  const personalB = (await createSpace(admin, {
     name: 'Space 3', kind: 'personal', currencies: ['USD'], baseCurrency: 'USD', periodStartDay: 1, memberIds: [],
-  });
+  })).spaceId;
   const inv = await createInvite(admin, { displayName: 'User B', spaceIds: [shared, personalB] });
   const acc = await acceptInvite(inv.code, inv.secret, MEMBER_PW, factory(base.remote));
   return { ...base, admin, adminPersonal, shared, personalB, inv, member: acc.session, memberCode: acc.loginCode };
@@ -176,9 +177,9 @@ describe('createVault / unlock', () => {
 
   it('recovery phrase restores the admin, including spaces created later', async () => {
     const { remote, session, recoveryPhrase } = await setup();
-    const later = await createSpace(session, {
+    const later = (await createSpace(session, {
       name: 'Space 9', kind: 'personal', currencies: ['USD'], baseCurrency: 'USD', periodStartDay: 1, memberIds: [],
-    });
+    })).spaceId;
     const seen: string[] = [];
     const r = await unlockWithRecovery({ phrase: recoveryPhrase, owner: OWNER, repo: REPO, token: 'token-2' }, factory(remote, seen));
     expect(seen).toEqual(['token-2']);
@@ -238,9 +239,9 @@ describe('spaces, invites and grants', () => {
 
   it('a space created later reaches the member through a grant, which is then removed', async () => {
     const f = await family();
-    const s4 = await createSpace(f.admin, {
+    const s4 = (await createSpace(f.admin, {
       name: 'Space 4', kind: 'shared', currencies: ['USD', 'EUR'], baseCurrency: 'USD', periodStartDay: 1, memberIds: [f.admin.userId, f.inv.userId],
-    });
+    })).spaceId;
     const grant = `grants/${f.inv.userId}/${s4}.enc`;
     expect(await f.remote.read(grant)).not.toBeNull();
     expect(f.admin.keyring.key(s4)).toBeTruthy();
@@ -326,22 +327,31 @@ describe('spaces, invites and grants', () => {
     await eng.record(f.shared, { op: 'put', type: 'category', key: 'C1', data: { name: 'Cat 1', icon: 'x', color: '#000' } });
     expect((await eng.syncOnce()).pending).toBe(0);
 
+    // a grant pins the member's current public key
+    const s4 = (await createSpace(f.admin, { name: 'Space 4', kind: 'shared', currencies: ['USD'], baseCurrency: 'USD', periodStartDay: 1, memberIds: [f.inv.userId] })).spaceId;
+    const pin1 = (await stateOf(f.admin, f.admin.keyFile.adminSpaceId!)).state.user[f.inv.userId].pubPin;
+    expect(typeof pin1).toBe('string');
+
     const reset = await createInvite(f.admin, { userId: f.inv.userId, displayName: 'User B' });
     expect(reset.userId).toBe(f.inv.userId);
+    expect((await stateOf(f.admin, f.admin.keyFile.adminSpaceId!)).state.user[f.inv.userId].pubPin).toBeFalsy();
     const acc = await acceptInvite(reset.code, reset.secret, 'member password 2', factory(f.remote));
     expect(acc.session.userId).toBe(f.inv.userId);
-    expect(acc.session.keyring.spaceIds().sort()).toEqual([f.shared, f.personalB].sort());
+    expect(acc.session.keyring.spaceIds().sort()).toEqual([f.shared, f.personalB, s4].sort());
 
     await expect(unlock(f.memberCode, MEMBER_PW, factory(f.remote))).rejects.toBeInstanceOf(DecryptError);
     const m2 = await unlock(acc.loginCode, 'member password 2', factory(f.remote));
     const { state } = await stateOf(m2, f.shared);
     expect(state.category.C1).toMatchObject({ name: 'Cat 1' });
     // the admin created a grant later: it is sealed to the NEW public key and opens
-    const s5 = await createSpace(f.admin, {
+    const s5 = (await createSpace(f.admin, {
       name: 'Space 5', kind: 'shared', currencies: ['USD'], baseCurrency: 'USD', periodStartDay: 1, memberIds: [f.inv.userId],
-    });
+    })).spaceId;
     const m3 = await unlock(acc.loginCode, 'member password 2', factory(f.remote));
     expect(m3.keyring.key(s5)).toBeTruthy();
+    const pin2 = (await stateOf(f.admin, f.admin.keyFile.adminSpaceId!)).state.user[f.inv.userId].pubPin;
+    expect(typeof pin2).toBe('string');
+    expect(pin2).not.toBe(pin1);
   });
 
   it('the admin cannot reset itself through an invite', async () => {
@@ -437,5 +447,158 @@ describe('no plaintext on the remote', () => {
     for (const [p, text] of Object.entries(await dump(f.remote))) {
       if (p.startsWith('invites/')) expect(Object.keys(JSON.parse(text))).toEqual(['expiresAt']);
     }
+  });
+});
+
+const SPACE = (name: string, memberIds: string[]) => ({
+  name, kind: 'shared' as const, currencies: ['USD'], baseCurrency: 'USD', periodStartDay: 1, memberIds,
+});
+
+describe('review fixes', () => {
+  it('a public key swapped in meta.json never receives grants (unpinned and pinned)', async () => {
+    const f = await family();
+    const M1 = f.inv.userId;
+    const spaceC = (await createSpace(f.admin, SPACE('Space 6', []))).spaceId;
+    const invC = await createInvite(f.admin, { displayName: 'User C', spaceIds: [spaceC] });
+    const accC = await acceptInvite(invC.code, invC.secret, 'pw c', factory(f.remote));
+    const M2 = invC.userId;
+    const genuine = JSON.parse((await f.remote.read('meta.json'))!.text).users[M1];
+    const setEntry = async (entry: unknown) => {
+      const cur = (await f.remote.read('meta.json'))!;
+      const m = JSON.parse(cur.text);
+      m.users[M1] = entry;
+      await f.remote.write('meta.json', JSON.stringify(m), cur.sha);
+    };
+    const m2Entry = JSON.parse((await f.remote.read('meta.json'))!.text).users[M2];
+
+    // not pinned yet: the mac does not verify with M1's invite mac key → pending, no grant
+    await setEntry(m2Entry);
+    const r1 = await createSpace(f.admin, SPACE('Space 7', [M1]));
+    expect(r1.pendingMembers).toEqual([M1]);
+    expect(await f.remote.read(`grants/${M1}/${r1.spaceId}.enc`)).toBeNull();
+    expect(await syncGrants(f.admin)).toEqual({ granted: [], pending: [M1], mismatched: [] });
+
+    // genuine entry back: the admin verifies, pins and grants
+    await setEntry(genuine);
+    expect(await syncGrants(f.admin)).toEqual({ granted: [M1], pending: [], mismatched: [] });
+    const m1 = await unlock(f.memberCode, MEMBER_PW, factory(f.remote));
+    expect(m1.keyring.key(r1.spaceId)).toBeTruthy();
+    expect(typeof (await stateOf(f.admin, f.admin.keyFile.adminSpaceId!)).state.user[M1].pubPin).toBe('string');
+
+    // pinned: a swapped key is refused as a mismatch
+    await setEntry(m2Entry);
+    const r2 = await createSpace(f.admin, SPACE('Space 8', [M1]));
+    expect(r2.mismatchedMembers).toEqual([M1]);
+    expect(r2.pendingMembers).toEqual([]);
+    expect(await f.remote.read(`grants/${M1}/${r2.spaceId}.enc`)).toBeNull();
+
+    // M2 cannot open either space
+    const m2 = await unlock(accC.loginCode, 'pw c', factory(f.remote));
+    expect(m2.keyring.key(r1.spaceId)).toBeUndefined();
+    expect(m2.keyring.key(r2.spaceId)).toBeUndefined();
+    const files = await dump(f.remote);
+    const r2File = Object.keys(files).find((p) => p.startsWith(`spaces/${r2.spaceId}/`))!;
+    for (const id of m2.keyring.spaceIds()) {
+      await expect(open(m2.keyring.key(id)!, JSON.parse(files[r2File]), r2File)).rejects.toBeInstanceOf(DecryptError);
+    }
+  });
+
+  it('a space created before acceptance reaches the member after the admin next unlocks', async () => {
+    const { remote, session, loginCode } = await setup();
+    const personal = session.keyring.spaceIds().find((id) => id !== session.keyFile.adminSpaceId)!;
+    const inv = await createInvite(session, { displayName: 'User B', spaceIds: [personal] });
+    const r = await createSpace(session, SPACE('Space 2', [inv.userId]));
+    expect(r.pendingMembers).toEqual([inv.userId]);
+    const acc = await acceptInvite(inv.code, inv.secret, 'pw', factory(remote));
+    expect(acc.session.keyring.key(r.spaceId)).toBeUndefined();
+
+    await unlock(loginCode, ADMIN_PW, factory(remote)); // admin unlock syncs grants
+    expect(await remote.read(`grants/${inv.userId}/${r.spaceId}.enc`)).not.toBeNull();
+    const m = await unlock(acc.loginCode, 'pw', factory(remote));
+    expect(m.keyring.spaceIds().sort()).toEqual([personal, r.spaceId].sort());
+    expect(await syncGrants(session)).toEqual({ granted: [], pending: [], mismatched: [] });
+  });
+
+  it('a stale admin session cannot overwrite a key file changed elsewhere', async () => {
+    const { remote, session, loginCode } = await setup();
+    const b = await unlock(loginCode, ADMIN_PW, factory(remote));
+    const code2 = await changePassword(session, 'pw new');
+    await expect(createSpace(b, SPACE('Space 2', []))).rejects.toThrow('stale-session');
+    const metaBefore = (await remote.read('meta.json'))!.text;
+    await expect(changePassword(b, 'pw other')).rejects.toThrow('stale-session');
+    expect((await remote.read('meta.json'))!.text).toBe(metaBefore); // refused before touching meta.json
+    await expect(updateToken(b, 'token-x')).rejects.toThrow('stale-session');
+    const s3 = await unlock(code2, 'pw new', factory(remote));
+    expect(s3.keyFile.token).toBe(TOKEN);
+    await expect(unlock(loginCode, ADMIN_PW, factory(remote))).rejects.toBeInstanceOf(DecryptError);
+  });
+
+  it('a stale member session after a reset cannot restore the old password', async () => {
+    const f = await family();
+    const reset = await createInvite(f.admin, { userId: f.inv.userId, displayName: 'User B' });
+    const acc = await acceptInvite(reset.code, reset.secret, 'member password 2', factory(f.remote));
+    await expect(changePassword(f.member, 'pw other')).rejects.toThrow('stale-session');
+    await expect(updateToken(f.member, 'token-x')).rejects.toThrow('stale-session');
+    await expect(unlock(f.memberCode, MEMBER_PW, factory(f.remote))).rejects.toBeInstanceOf(DecryptError);
+    const m = await unlock(acc.loginCode, 'member password 2', factory(f.remote));
+    expect(m.keyring.spaceIds().sort()).toEqual([f.shared, f.personalB].sort());
+  });
+
+  it('login code iterations above 10x the default → invalid-code', async () => {
+    const { loginCode } = await setup();
+    const c = decodeLoginCode(loginCode);
+    expect(() => decodeLoginCode(encodeLoginCode({ ...c, i: 10 * PBKDF2_ITERATIONS }))).not.toThrow();
+    expect(() => decodeLoginCode(encodeLoginCode({ ...c, i: 10 * PBKDF2_ITERATIONS + 1 }))).toThrow('invalid-code');
+  });
+
+  it('owner/repo "." / ".." / leading dot → invalid-code', async () => {
+    const { session, loginCode } = await setup();
+    const c = decodeLoginCode(loginCode);
+    const personal = session.keyring.spaceIds().find((id) => id !== session.keyFile.adminSpaceId)!;
+    const inv = decodeInvite((await createInvite(session, { displayName: 'User B', spaceIds: [personal] })).code);
+    for (const bad of ['.', '..', '.hidden']) {
+      expect(() => decodeLoginCode(encodeLoginCode({ ...c, o: bad }))).toThrow('invalid-code');
+      expect(() => decodeLoginCode(encodeLoginCode({ ...c, r: bad }))).toThrow('invalid-code');
+      expect(() => decodeInvite(encodeInvite({ ...inv, o: bad }))).toThrow('invalid-code');
+      expect(() => decodeInvite(encodeInvite({ ...inv, r: bad }))).toThrow('invalid-code');
+    }
+    expect(() => decodeLoginCode(encodeLoginCode({ ...c, r: 'my.repo' }))).not.toThrow();
+  });
+
+  it('acceptInvite claims the marker before writing anything', async () => {
+    const inner = new MemoryRemote();
+    const { session } = await setup(inner);
+    const personal = session.keyring.spaceIds().find((id) => id !== session.keyFile.adminSpaceId)!;
+    const inv = await createInvite(session, { displayName: 'User B', spaceIds: [personal] });
+    const log: string[] = [];
+    let failKeys = true;
+    const logged: RemoteStore = {
+      list: () => inner.list(),
+      read: (p) => inner.read(p),
+      info: () => inner.info(),
+      async remove(p, sha) {
+        log.push('remove ' + p);
+        return inner.remove(p, sha);
+      },
+      async write(p, t, sha) {
+        log.push('write ' + p);
+        if (failKeys && p.startsWith('keys/')) throw new RemoteError('offline');
+        return inner.write(p, t, sha);
+      },
+    };
+    await expect(acceptInvite(inv.code, inv.secret, 'pw', factory(logged))).rejects.toBeInstanceOf(RemoteError);
+    expect(log[0]).toMatch(/^remove invites\//);
+    expect(log.slice(1).every((l) => l.startsWith('write keys/'))).toBe(true);
+    failKeys = false;
+    await expect(acceptInvite(inv.code, inv.secret, 'pw', factory(logged))).rejects.toThrow('invite-used');
+  });
+
+  it('a newer invite for the same user invalidates earlier unaccepted ones', async () => {
+    const f = await family();
+    const r1 = await createInvite(f.admin, { userId: f.inv.userId, displayName: 'User B' });
+    const r2 = await createInvite(f.admin, { userId: f.inv.userId, displayName: 'User B' });
+    await expect(acceptInvite(r1.code, r1.secret, 'pw 1', factory(f.remote))).rejects.toThrow('invite-used');
+    const acc = await acceptInvite(r2.code, r2.secret, 'pw 2', factory(f.remote));
+    expect(acc.session.userId).toBe(f.inv.userId);
   });
 });

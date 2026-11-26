@@ -7,7 +7,7 @@ import { DecryptError, exportKey, generateKey, importKey, importRawAesKey, open,
 import { generateKeyPair, openFrom, sealTo } from '../crypto/ecdh';
 import { deriveKey, newSalt, PBKDF2_ITERATIONS } from '../crypto/kdf';
 import { newRecovery, recoveryKey } from '../crypto/recovery';
-import type { ID, SpaceMeta, UserRec } from '../domain/types';
+import type { ID, InviteRec, SpaceMeta, SpaceState, UserRec } from '../domain/types';
 import { MemoryCache } from '../storage/cache';
 import { RemoteError, type RemoteStore } from '../storage/remote';
 import { SyncEngine, type Keyring, type SyncStatus } from '../sync/engine';
@@ -65,12 +65,25 @@ export interface InvitePayload {
   role: 'admin' | 'member';
   spaces: Record<ID, string>;
   expiresAt: string;
+  /** b64url 32 bytes; also stored in the (encrypted) InviteRec */
+  macKey: string;
+}
+
+export interface GrantResult {
+  /** users that received at least one grant */
+  granted: ID[];
+  /** users without a verified public key yet (not accepted, or mac does not verify) */
+  pending: ID[];
+  /** users whose meta.json public key differs from the pinned one (Error('pubkey-mismatch') per user): refused */
+  mismatched: ID[];
 }
 
 interface MetaUser {
   salt: string;
   iter: number;
   pub: JsonWebKey;
+  /** b64url HMAC-SHA256(invite macKey, userId + '|' + canonicalPub(pub)); absent for the admin */
+  mac?: string;
 }
 interface VaultMeta {
   schema: 1;
@@ -258,41 +271,59 @@ async function updateMeta(remote: RemoteStore, fn: (m: VaultMeta) => void): Prom
 
 // ---------- key files ----------
 
+async function tryOpenKeyFile(s: Session, key: CryptoKey | null, path: string, text: string): Promise<KeyFile | null> {
+  if (!key) return null;
+  try {
+    return await validKeyFile(await open(key, parseEnvelopeText(text), path), s.userId);
+  } catch {
+    return null;
+  }
+}
+
+async function mergeSpaces(s: Session, other: KeyFile): Promise<void> {
+  for (const [id, k] of Object.entries(other.spaces)) {
+    if (has(s.keyFile.spaces, id)) continue;
+    s.keyFile.spaces[id] = k;
+    s.keyring.set(id, await importKey(k));
+  }
+}
+
 /**
  * Write the session's key file (password copy, and the recovery copy for the admin).
- * Space keys found in the current remote version (if it opens with the same key) are merged in first,
- * so concurrent additions from another device of the same user are not lost.
+ * The current remote password copy must open with `checkKey` (default: the session's password key);
+ * otherwise the password was changed or reset elsewhere and Error('stale-session') is thrown without
+ * writing. Only `overwrite` (accepting an invite, or a recovery session setting a password) may replace
+ * a file that does not open. Space keys of the remote version are merged in before writing.
  */
-async function persistKeyFile(s: Session, passwordKey: CryptoKey | null = s.passwordKey): Promise<void> {
-  const targets: [string, CryptoKey][] = [];
-  if (passwordKey) targets.push([keyPath(s.userId), passwordKey]);
-  if (s.keyFile.recovery) targets.push([recoveryPath(s.userId), await importRawAesKey(fromB64url(s.keyFile.recovery), false)]);
-  for (const [path, key] of targets) {
+async function persistKeyFile(
+  s: Session,
+  o: { writeKey?: CryptoKey | null; checkKey?: CryptoKey | null; overwrite?: boolean } = {},
+): Promise<void> {
+  const writeKey = o.writeKey === undefined ? s.passwordKey : o.writeKey;
+  const checkKey = o.checkKey === undefined ? s.passwordKey : o.checkKey;
+  const targets: { path: string; write: CryptoKey; check: CryptoKey | null; overwrite: boolean }[] = [];
+  if (writeKey) targets.push({ path: keyPath(s.userId), write: writeKey, check: checkKey, overwrite: !!o.overwrite });
+  if (s.keyFile.recovery) {
+    const rk = await importRawAesKey(fromB64url(s.keyFile.recovery), false);
+    // the recovery key never changes: a copy that does not open is damaged and is rewritten
+    targets.push({ path: recoveryPath(s.userId), write: rk, check: rk, overwrite: true });
+  }
+  for (const t of targets) {
     for (let attempt = 0; ; attempt++) {
-      const cur = await s.remote.read(path);
-      if (cur) await mergeKeyFile(s, key, path, cur.text);
-      const text = JSON.stringify(await seal(key, s.keyFile, path));
+      const cur = await s.remote.read(t.path);
+      if (cur) {
+        const other = await tryOpenKeyFile(s, t.check, t.path, cur.text);
+        if (other) await mergeSpaces(s, other);
+        else if (!t.overwrite) throw new Error('stale-session');
+      }
+      const text = JSON.stringify(await seal(t.write, s.keyFile, t.path));
       try {
-        await s.remote.write(path, text, cur?.sha);
+        await s.remote.write(t.path, text, cur?.sha);
         break;
       } catch (e) {
         if (!isConflict(e) || attempt >= WRITE_RETRIES) throw e;
       }
     }
-  }
-}
-
-async function mergeKeyFile(s: Session, key: CryptoKey, path: string, text: string): Promise<void> {
-  let other: KeyFile;
-  try {
-    other = await validKeyFile(await open(key, parseEnvelopeText(text), path), s.userId);
-  } catch {
-    return; // older password, or damaged: it is overwritten
-  }
-  for (const [id, k] of Object.entries(other.spaces)) {
-    if (has(s.keyFile.spaces, id)) continue;
-    s.keyFile.spaces[id] = k;
-    s.keyring.set(id, await importKey(k));
   }
 }
 
@@ -372,6 +403,123 @@ async function openEngine(s: Session, spaceIds: ID[]): Promise<{ eng: SyncEngine
 async function finishEngine(eng: SyncEngine): Promise<void> {
   const st = await eng.syncOnce();
   if (st.pending > 0) throw new RemoteError(st.error ?? 'other');
+}
+
+// ---------- public-key verification and grants ----------
+
+const subtle = (): SubtleCrypto => globalThis.crypto.subtle;
+const utf8 = (t: string) => new TextEncoder().encode(t);
+
+/** Canonical JSON of the public members of an EC JWK, in fixed order; null if not an EC public key. */
+function canonicalPub(pub: unknown): string | null {
+  if (!isObj(pub)) return null;
+  const { crv, kty, x, y } = pub;
+  if (typeof crv !== 'string' || typeof kty !== 'string' || typeof x !== 'string' || typeof y !== 'string') return null;
+  return JSON.stringify({ crv, kty, x, y });
+}
+
+async function pubHash(canon: string): Promise<string> {
+  return toB64url(new Uint8Array(await subtle().digest('SHA-256', utf8(canon))));
+}
+
+function hmacKey(macKey: string, usage: 'sign' | 'verify'): Promise<CryptoKey> {
+  return subtle().importKey('raw', fromB64url(macKey) as BufferSource, { name: 'HMAC', hash: 'SHA-256' }, false, [usage]);
+}
+
+async function pubMac(macKey: string, userId: ID, canon: string): Promise<string> {
+  const k = await hmacKey(macKey, 'sign');
+  return toB64url(new Uint8Array(await subtle().sign('HMAC', k, utf8(userId + '|' + canon))));
+}
+
+async function verifyPubMac(macKey: string, userId: ID, canon: string, mac: string): Promise<boolean> {
+  try {
+    const k = await hmacKey(macKey, 'verify');
+    return await subtle().verify('HMAC', k, fromB64url(mac) as BufferSource, utf8(userId + '|' + canon));
+  } catch {
+    return false;
+  }
+}
+
+function latestInvite(st: SpaceState, userId: ID): InviteRec | undefined {
+  let best: InviteRec | undefined;
+  for (const inv of Object.values(st.invite)) {
+    if (inv.userId !== userId || typeof inv.createdAt !== 'string') continue;
+    if (!best || inv.createdAt > best.createdAt || (inv.createdAt === best.createdAt && inv.id > best.id)) best = inv;
+  }
+  return best;
+}
+
+type PubCheck = { ok: true; pub: JsonWebKey; newPin?: string } | { ok: false; reason: 'pending' | 'mismatch' };
+
+/**
+ * The public key the admin may seal grants to. meta.json is writable by every token holder, so a key is
+ * only trusted if it matches the pin in the (encrypted) UserRec, or, when not pinned yet, if its mac
+ * verifies with the mac key of the user's latest invite (then it gets pinned).
+ */
+async function verifiedPub(st: SpaceState, meta: VaultMeta, userId: ID): Promise<PubCheck> {
+  let mu: MetaUser | null;
+  try {
+    mu = metaUser(meta, userId);
+  } catch {
+    mu = null;
+  }
+  const canon = mu && canonicalPub(mu.pub);
+  const rec = st.user[userId];
+  const pin = rec && typeof rec.pubPin === 'string' && rec.pubPin !== '' ? rec.pubPin : null;
+  if (!mu || !canon) return { ok: false, reason: 'pending' };
+  const hash = await pubHash(canon);
+  if (pin) return hash === pin ? { ok: true, pub: JSON.parse(canon) } : { ok: false, reason: 'mismatch' };
+  const inv = latestInvite(st, userId);
+  if (!inv || typeof inv.macKey !== 'string' || typeof mu.mac !== 'string') return { ok: false, reason: 'pending' };
+  if (!(await verifyPubMac(inv.macKey, userId, canon, mu.mac))) return { ok: false, reason: 'pending' };
+  return { ok: true, pub: JSON.parse(canon), newPin: hash };
+}
+
+/**
+ * Write grants for every space in UserRec.spaceIds not yet in UserRec.grantedSpaceIds, for the given users,
+ * to verified public keys only. Records the grant bookkeeping in the admin space and pushes it.
+ */
+async function grantMissing(s: Session, eng: SyncEngine, userIds: ID[]): Promise<GrantResult> {
+  const adminSpaceId = s.keyFile.adminSpaceId!;
+  const out: GrantResult = { granted: [], pending: [], mismatched: [] };
+  const meta = await readMeta(s.remote); // fresh: right before sealing
+  const st = eng.state(adminSpaceId);
+  for (const u of userIds) {
+    if (u === s.userId || !has(st.user, u)) continue;
+    const rec = st.user[u];
+    if (rec.role === 'admin') continue;
+    const done = new Set(Array.isArray(rec.grantedSpaceIds) ? rec.grantedSpaceIds : []);
+    const want = Array.isArray(rec.spaceIds) ? rec.spaceIds : [];
+    const missing = [...new Set(want)].filter((id) => id !== adminSpaceId && has(s.keyFile.spaces, id) && !done.has(id));
+    if (missing.length === 0) continue;
+    const chk = await verifiedPub(st, meta, u);
+    if (!chk.ok) {
+      out[chk.reason === 'mismatch' ? 'mismatched' : 'pending'].push(u);
+      continue;
+    }
+    for (const id of missing) {
+      const path = grantPath(u, id);
+      const sealed = JSON.stringify(await sealTo(chk.pub, { spaceId: id, key: s.keyFile.spaces[id] }, path));
+      const cur = await s.remote.read(path);
+      await s.remote.write(path, sealed, cur?.sha);
+      done.add(id);
+    }
+    await eng.record(adminSpaceId, {
+      op: 'patch', type: 'user', key: u,
+      data: { grantedSpaceIds: [...done], ...(chk.newPin ? { pubPin: chk.newPin } : {}) },
+    });
+    out.granted.push(u);
+  }
+  await finishEngine(eng);
+  return out;
+}
+
+/** Admin only: write any missing grants for every user (e.g. spaces created before they accepted). */
+export async function syncGrants(s: Session): Promise<GrantResult> {
+  assertAdmin(s);
+  const adminSpaceId = s.keyFile.adminSpaceId!;
+  const { eng } = await openEngine(s, [adminSpaceId]);
+  return grantMissing(s, eng, Object.keys(eng.state(adminSpaceId).user));
 }
 
 // ---------- public API ----------
@@ -471,6 +619,13 @@ export async function unlock(loginCode: string, password: string, make: RemoteFa
   const keyFile = await validKeyFile(await open(key, parseEnvelopeText(r.text), path), c.u);
   const s = await makeSession(remote, keyFile, key, { salt: c.s, iter: c.i });
   await mergeGrants(s);
+  if (s.role === 'admin') {
+    try {
+      await syncGrants(s);
+    } catch {
+      /* best effort: retried at the next admin unlock */
+    }
+  }
   return s;
 }
 
@@ -515,13 +670,12 @@ export async function createSpace(
     periodStartDay: number;
     memberIds: ID[];
   },
-): Promise<ID> {
+): Promise<{ spaceId: ID; pendingMembers: ID[]; mismatchedMembers: ID[] }> {
   assertAdmin(s);
   const name = nonEmpty(draft.name, 'name');
   if (draft.kind !== 'personal' && draft.kind !== 'shared') throw new Error('invalid-kind');
   const memberIds = [...new Set(draft.memberIds)];
   const adminSpaceId = s.keyFile.adminSpaceId!;
-  const meta = await readMeta(s.remote);
 
   const { eng, ring } = await openEngine(s, [adminSpaceId]);
   const users = eng.state(adminSpaceId).user;
@@ -530,8 +684,7 @@ export async function createSpace(
   // the admin keeps every space key: persist it before anything is encrypted with it
   const id = newId();
   const key = await generateKey();
-  const b64 = await exportKey(key);
-  s.keyFile.spaces[id] = b64;
+  s.keyFile.spaces[id] = await exportKey(key);
   s.keyring.set(id, key);
   try {
     await persistKeyFile(s);
@@ -553,15 +706,8 @@ export async function createSpace(
   }
   await finishEngine(eng);
 
-  for (const m of memberIds) {
-    if (m === s.userId) continue;
-    const mu = metaUser(meta, m);
-    if (!mu) continue; // invited, not yet accepted: no public key yet
-    const path = grantPath(m, id);
-    const sealed = await sealTo(mu.pub, { spaceId: id, key: b64 }, path);
-    await s.remote.write(path, JSON.stringify(sealed));
-  }
-  return id;
+  const r = await grantMissing(s, eng, memberIds);
+  return { spaceId: id, pendingMembers: r.pending, mismatchedMembers: r.mismatched };
 }
 
 export async function createInvite(
@@ -575,7 +721,8 @@ export async function createInvite(
   const adminSpaceId = s.keyFile.adminSpaceId!;
 
   const { eng, ring } = await openEngine(s, [adminSpaceId]);
-  const users = eng.state(adminSpaceId).user;
+  const adminState = eng.state(adminSpaceId);
+  const users = adminState.user;
   let userId: ID;
   let spaceIds: ID[];
   const reset = o.userId !== undefined;
@@ -598,20 +745,29 @@ export async function createInvite(
     ring.set(id, s.keyring.key(id)!);
   }
   pullOk(await eng.syncOnce()); // read the meta of the granted spaces
+  const earlier = Object.values(adminState.invite).filter((inv) => inv.userId === userId && !inv.acceptedAt);
 
   const now = Date.now();
   const createdAt = new Date(now).toISOString();
   const expiresAt = new Date(now + ttl * 3600_000).toISOString();
-  const payload: InvitePayload = { token: s.keyFile.token, userId, displayName, role: 'member', spaces, expiresAt };
+  const macKey = toB64url(globalThis.crypto.getRandomValues(new Uint8Array(32)));
+  const payload: InvitePayload = { token: s.keyFile.token, userId, displayName, role: 'member', spaces, expiresAt, macKey };
   const secret = newSecret();
   const salt = newSalt();
   const key = await deriveKey(normalizeSecret(secret)!, salt, kdfIterations);
   const t = await seal(key, payload, 'invite');
   const inviteId = newId();
 
-  await eng.record(adminSpaceId, { op: 'put', type: 'invite', key: inviteId, data: { userId, createdAt, expiresAt } });
-  if (reset) await eng.record(adminSpaceId, { op: 'patch', type: 'user', key: userId, data: { displayName, spaceIds } });
-  else await eng.record(adminSpaceId, { op: 'put', type: 'user', key: userId, data: { displayName, role: 'member', spaceIds } });
+  await eng.record(adminSpaceId, {
+    op: 'put', type: 'invite', key: inviteId,
+    data: { userId, createdAt, expiresAt, macKey } satisfies Omit<InviteRec, 'id'>,
+  });
+  // the payload carries every listed space key; a reset unpins the old public key
+  if (reset) {
+    await eng.record(adminSpaceId, { op: 'patch', type: 'user', key: userId, data: { displayName, spaceIds, grantedSpaceIds: spaceIds, pubPin: null } });
+  } else {
+    await eng.record(adminSpaceId, { op: 'put', type: 'user', key: userId, data: { displayName, role: 'member', spaceIds, grantedSpaceIds: spaceIds } });
+  }
   for (const id of spaceIds) {
     const meta = eng.state(id).meta;
     if (!meta) continue;
@@ -622,6 +778,18 @@ export async function createInvite(
     await eng.record(id, { op: 'patch', type: 'meta', key: id, data: { members: next } });
   }
   await finishEngine(eng);
+
+  // only the newest invite of a user stays usable
+  for (const inv of earlier) {
+    const path = invitePath(inv.id);
+    const cur = await s.remote.read(path);
+    if (!cur) continue;
+    try {
+      await s.remote.remove(path, cur.sha);
+    } catch (e) {
+      if (!(e instanceof RemoteError && e.status === 404)) throw e;
+    }
+  }
 
   // the marker makes the invite usable: written last
   await s.remote.write(invitePath(inviteId), JSON.stringify({ expiresAt }));
@@ -638,12 +806,20 @@ async function validPayload(v: unknown): Promise<InvitePayload> {
     typeof v.displayName !== 'string' ||
     v.role !== 'member' ||
     typeof v.expiresAt !== 'string' ||
-    Number.isNaN(Date.parse(v.expiresAt))
+    Number.isNaN(Date.parse(v.expiresAt)) ||
+    typeof v.macKey !== 'string'
   ) {
     throw new DecryptError('bad invite');
   }
+  let macLen = 0;
+  try {
+    macLen = fromB64url(v.macKey).length;
+  } catch {
+    /* checked below */
+  }
+  if (macLen !== 32) throw new DecryptError('bad invite');
   const spaces = await validSpaces(v.spaces);
-  return { token: v.token, userId: v.userId, displayName: v.displayName, role: 'member', spaces, expiresAt: v.expiresAt };
+  return { token: v.token, userId: v.userId, displayName: v.displayName, role: 'member', spaces, expiresAt: v.expiresAt, macKey: v.macKey };
 }
 
 export async function acceptInvite(
@@ -674,6 +850,14 @@ export async function acceptInvite(
   }
   if (!(mExp > now)) throw new Error('invite-expired');
 
+  // claim the invite before writing anything: a concurrent or repeated accept loses here
+  try {
+    await remote.remove(mPath, marker.sha);
+  } catch (e) {
+    if (isConflict(e) || (e instanceof RemoteError && e.status === 404)) throw new Error('invite-used');
+    throw e;
+  }
+
   const kp = await generateKeyPair();
   const salt = newSalt();
   const iter = kdfIterations;
@@ -691,28 +875,22 @@ export async function acceptInvite(
   };
   const session = await makeSession(remote, keyFile, passwordKey, { salt: saltB64, iter });
   // key file first (a reset overwrites the old one), then the public key others seal grants to
-  await persistKeyFile(session);
+  await persistKeyFile(session, { overwrite: true });
+  const canon = canonicalPub(kp.publicJwk)!;
+  const mac = await pubMac(p.macKey, p.userId, canon);
   await updateMeta(remote, (m) => {
-    m.users[p.userId] = { salt: saltB64, iter, pub: kp.publicJwk } satisfies MetaUser;
+    m.users[p.userId] = { salt: saltB64, iter, pub: kp.publicJwk, mac } satisfies MetaUser;
   });
-
-  // consume the invite; if this fails the error surfaces and accepting again redoes everything
-  let cur: { sha: string } | null = marker;
-  for (let attempt = 0; cur; attempt++) {
-    try {
-      await remote.remove(mPath, cur.sha);
-      break;
-    } catch (e) {
-      if (e instanceof RemoteError && e.status === 404) break;
-      if (!isConflict(e) || attempt >= WRITE_RETRIES) throw e;
-      cur = await remote.read(mPath);
-    }
-  }
   return { session, loginCode: await makeLoginCode(session) };
 }
 
 export async function changePassword(s: Session, newPassword: string): Promise<string> {
   if (typeof newPassword !== 'string' || newPassword === '') throw new Error('invalid-password');
+  // the remote key file must still be ours (not changed or reset on another device)
+  if (s.passwordKey) {
+    const cur = await s.remote.read(keyPath(s.userId));
+    if (cur && !(await tryOpenKeyFile(s, s.passwordKey, keyPath(s.userId), cur.text))) throw new Error('stale-session');
+  }
   const salt = newSalt();
   const iter = kdfIterations;
   const saltB64 = toB64url(salt);
@@ -723,7 +901,8 @@ export async function changePassword(s: Session, newPassword: string): Promise<s
     if (!u) throw new Error('unknown-user');
     m.users[s.userId] = { ...u, salt: saltB64, iter } satisfies MetaUser;
   });
-  await persistKeyFile(s, key);
+  // a recovery session has no password key: it may replace the file sealed with the lost password
+  await persistKeyFile(s, { writeKey: key, checkKey: s.passwordKey, overwrite: !s.passwordKey });
   s.passwordKey = key;
   s.kdf = { salt: saltB64, iter };
   return makeLoginCode(s);

@@ -1,5 +1,6 @@
 import { fromB64url, toB64url } from '../core/b64';
 import type { Envelope } from '../crypto/aead';
+import { PBKDF2_ITERATIONS } from '../crypto/kdf';
 import type { ID } from '../domain/types';
 
 /**
@@ -35,7 +36,10 @@ const SALT_BYTES = 16;
 
 /** Repo-path-safe identifier (ids are 26-char ULIDs; be a little more lenient, never allow '/' or '.'). */
 export const SAFE_ID = /^[A-Za-z0-9_-]{1,64}$/;
-const SAFE_REPO_PART = /^[A-Za-z0-9_.-]{1,100}$/;
+/** GitHub owner/repo part; never '.', '..' or anything starting with a dot. */
+const SAFE_REPO_PART = /^(?!\.)[A-Za-z0-9_.-]{1,100}$/;
+/** Upper bound for login-code iterations (a hostile code must not stall the device). */
+export const MAX_ITERATIONS = 10 * PBKDF2_ITERATIONS;
 
 function invalid(): Error {
   return new Error('invalid-code');
@@ -91,7 +95,7 @@ export function decodeLoginCode(code: string): LoginCode {
   checkRepo(v);
   if (typeof v.u !== 'string' || !SAFE_ID.test(v.u)) throw invalid();
   if (!isSalt(v.s)) throw invalid();
-  if (typeof v.i !== 'number' || !Number.isSafeInteger(v.i) || v.i < 1) throw invalid();
+  if (typeof v.i !== 'number' || !Number.isSafeInteger(v.i) || v.i < 1 || v.i > MAX_ITERATIONS) throw invalid();
   if (!isEnvelope(v.t)) throw invalid();
   return { o: v.o as string, r: v.r as string, u: v.u, s: v.s, i: v.i, t: { v: 1, iv: v.t.iv, ct: v.t.ct } };
 }

@@ -10,9 +10,19 @@ export interface Exchange { id: ID; date: string; fromAmount: Minor; fromCurrenc
 export interface Debt { id: ID; name: string; currency: Currency; total: Minor; installment: Minor; count: number; firstDue: string; dueDay: number; note?: string; closed?: boolean }
 export interface Recurring { id: ID; name: string; kind: 'expense' | 'income'; amount: Minor; currency: Currency; categoryId?: ID; dayOfMonth: number; fromPeriod: string; toPeriod?: string; debtId?: ID }
 /** admin space only */
-export interface UserRec { id: ID; displayName: string; role: 'admin' | 'member'; spaceIds: ID[] }
+export interface UserRec {
+  id: ID; displayName: string; role: 'admin' | 'member'; spaceIds: ID[];
+  /** b64url SHA-256 of the canonical public key the admin verified; null/absent = not pinned (e.g. after a reset invite) */
+  pubPin?: string | null;
+  /** spaces whose key reached the user's current key pair (invite payload or grant file) */
+  grantedSpaceIds?: ID[];
+}
 /** admin space only */
-export interface InviteRec { id: ID; userId: ID; createdAt: string; expiresAt: string; acceptedAt?: string }
+export interface InviteRec {
+  id: ID; userId: ID; createdAt: string; expiresAt: string; acceptedAt?: string;
+  /** b64url 32-byte HMAC key; the accepted user's meta.json entry carries a MAC of its public key under it */
+  macKey?: string;
+}
 
 export type EntityType = 'meta' | 'category' | 'tx' | 'transfer' | 'exchange' | 'debt' | 'recurring' | 'user' | 'invite';
 
