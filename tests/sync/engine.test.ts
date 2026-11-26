@@ -299,10 +299,78 @@ describe('SyncEngine', () => {
     const st = await B.syncOnce();
     expect(st).toMatchObject({ state: 'error', error: 'other' });
     expect(B.state(S1).tx.T1.amount).toBe(100);
-    // reported once: next sync with nothing changed is clean
+    expect(st.damaged).toBe(2);
+    // stays reported while the damaged files remain, without re-reading them
+    const reads = vi.spyOn(remote, 'read');
     const st2 = await B.syncOnce();
-    expect(st2.state).toBe('idle');
-    expect(st2.error).toBeUndefined();
+    expect(st2).toMatchObject({ state: 'error', error: 'other', damaged: 2 });
+    expect(reads).not.toHaveBeenCalled();
+    // a changed sha is retried; once repaired the error clears
+    const dx = `spaces/${S1}/events/DX/2026-01.enc`;
+    const dy = `spaces/${S1}/events/DY/2026-01.enc`;
+    const good = await seal(k, [], dx);
+    await remote.write(dx, JSON.stringify(good), (await remote.read(dx))!.sha);
+    expect(await B.syncOnce()).toMatchObject({ state: 'error', error: 'other', damaged: 1 });
+    await remote.write(dy, JSON.stringify(await seal(k, [], dy)), (await remote.read(dy))!.sha);
+    const st3 = await B.syncOnce();
+    expect(st3).toMatchObject({ state: 'idle', damaged: 0 });
+    expect(st3.error).toBeUndefined();
+  });
+
+  it('file cache write failures do not break sync or cause repeated writes', async () => {
+    const remote = new MemoryRemote();
+    const k = await generateKey();
+    const c = clock();
+    const cache = new MemoryCache();
+    cache.set = async () => {
+      throw new Error('storage-unavailable');
+    };
+    const A = engine(remote, ring({ [S1]: k }), 'DA', c, { cache });
+    await A.record(S1, { op: 'put', type: 'tx', key: 'T1', data: txData(100) });
+    const writes = vi.spyOn(remote, 'write');
+    expect(await A.syncOnce()).toMatchObject({ state: 'idle', pending: 0 });
+    expect(writes).toHaveBeenCalledTimes(1);
+    expect(await A.syncOnce()).toMatchObject({ state: 'idle', pending: 0 });
+    expect(writes).toHaveBeenCalledTimes(1);
+    // pulling another device's file also tolerates the failing cache
+    const B = engine(remote, ring({ [S1]: k }), 'DB', c);
+    await B.record(S1, { op: 'put', type: 'tx', key: 'T2', data: txData(200) });
+    await B.syncOnce();
+    expect(await A.syncOnce()).toMatchObject({ state: 'idle' });
+    expect(Object.keys(A.state(S1).tx).sort()).toEqual(['T1', 'T2']);
+  });
+
+  it('ephemeral mode never writes to the cache', async () => {
+    const remote = new MemoryRemote();
+    const k = await generateKey();
+    const c = clock();
+    const cache = new MemoryCache();
+    const sets = vi.spyOn(cache, 'set');
+    const A = engine(remote, ring({ [S1]: k }), 'DA', c, { cache, mode: 'ephemeral' });
+    const B = engine(remote, ring({ [S1]: k }), 'DB', c);
+    await B.record(S1, { op: 'put', type: 'tx', key: 'T0', data: txData(1) });
+    await B.syncOnce();
+    await A.record(S1, { op: 'put', type: 'tx', key: 'T1', data: txData(100) });
+    await A.syncOnce();
+    await A.syncOnce();
+    expect(A.status().pending).toBe(0);
+    expect(Object.keys(A.state(S1).tx).sort()).toEqual(['T0', 'T1']);
+    expect(sets).not.toHaveBeenCalled();
+  });
+
+  it('a new round clears the previous error while syncing', async () => {
+    const remote = new MemoryRemote();
+    const k = await generateKey();
+    const c = clock();
+    const A = engine(remote, ring({ [S1]: k }), 'DA', c);
+    remote.failNext('auth');
+    expect((await A.syncOnce()).error).toBe('auth');
+    const seen: Array<{ state: string; error?: string }> = [];
+    A.subscribe(() => seen.push(A.status()));
+    await A.syncOnce();
+    const syncing = seen.find((s) => s.state === 'syncing');
+    expect(syncing).toBeDefined();
+    expect(syncing!.error).toBeUndefined();
   });
 
   it('a damaged update keeps the previous good state for that file', async () => {
@@ -317,7 +385,7 @@ describe('SyncEngine', () => {
     const p = `spaces/${S1}/events/DA/2026-01.enc`;
     const cur = await remote.read(p);
     await remote.write(p, 'garbage', cur!.sha);
-    expect((await B.syncOnce()).error).toBe('other');
+    expect(await B.syncOnce()).toMatchObject({ error: 'other', damaged: 1 });
     expect(B.state(S1).tx.T1.amount).toBe(100);
   });
 

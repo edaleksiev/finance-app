@@ -15,6 +15,8 @@ export type SyncStatus = {
   state: 'idle' | 'syncing' | 'offline' | 'error';
   lastSyncAt?: number;
   pending: number;
+  /** remote files skipped because they cannot be opened; while > 0, error stays 'other' */
+  damaged: number;
   error?: RemoteErrorCode;
 };
 
@@ -87,7 +89,7 @@ export class SyncEngine {
   /** path → sha of a remote version that failed to open (reported once, not retried). */
   private bad = new Map<string, string>();
   private states = new Map<ID, SpaceState>();
-  private st: SyncStatus = { state: 'idle', pending: 0 };
+  private st: SyncStatus = { state: 'idle', pending: 0, damaged: 0 };
   private listeners = new Set<() => void>();
 
   private running: Promise<SyncStatus> | null = null;
@@ -213,7 +215,7 @@ export class SyncEngine {
   private runNow(): Promise<SyncStatus> {
     const p = this.doSync().catch((): SyncStatus => {
       // doSync handles its own errors; this is a last-resort guard
-      this.setStatus({ state: 'error', error: 'other', lastSyncAt: this.st.lastSyncAt, pending: this.pendingCount() });
+      this.setStatus({ state: 'error', error: 'other', lastSyncAt: this.st.lastSyncAt, pending: this.pendingCount(), damaged: this.bad.size });
       return this.status();
     });
     this.running = p.finally(() => {
@@ -223,11 +225,11 @@ export class SyncEngine {
   }
 
   private async doSync(): Promise<SyncStatus> {
-    this.setStatus({ ...this.st, state: 'syncing', pending: this.pendingCount() });
-    let damaged = false;
+    this.setStatus({ state: 'syncing', lastSyncAt: this.st.lastSyncAt, pending: this.pendingCount(), damaged: this.bad.size });
+    let ownDamaged = false;
     try {
-      damaged = await this.pull();
-      damaged = (await this.push()) || damaged;
+      await this.pull();
+      ownDamaged = await this.push();
     } catch (e) {
       const code = codeOf(e);
       if (code === 'public-repo') this.stop();
@@ -236,22 +238,23 @@ export class SyncEngine {
         error: code,
         lastSyncAt: this.st.lastSyncAt,
         pending: this.pendingCount(),
+        damaged: this.bad.size,
       });
       return this.status();
     }
     const at = this.now();
+    const damaged = this.bad.size;
     this.setStatus(
-      damaged
-        ? { state: 'error', error: 'other', lastSyncAt: at, pending: this.pendingCount() }
-        : { state: 'idle', lastSyncAt: at, pending: this.pendingCount() },
+      damaged > 0 || ownDamaged
+        ? { state: 'error', error: 'other', lastSyncAt: at, pending: this.pendingCount(), damaged }
+        : { state: 'idle', lastSyncAt: at, pending: this.pendingCount(), damaged },
     );
     return this.status();
   }
 
-  /** Returns true if some file could not be opened (newly). Throws on remote errors. */
-  private async pull(): Promise<boolean> {
+  /** Unopenable files are tracked in `bad` (retried when their sha changes). Throws on remote errors. */
+  private async pull(): Promise<void> {
     const listed = await this.remote.list();
-    let damaged = false;
     const changed = new Set<ID>();
     try {
       for (const f of listed) {
@@ -261,7 +264,7 @@ export class SyncEngine {
         if (!key) continue; // never read spaces we have no key for
         const cur = this.files.get(f.path);
         if (cur && cur.sha === f.sha) continue;
-        if (this.bad.get(f.path) === f.sha) continue; // already reported
+        if (this.bad.get(f.path) === f.sha) continue; // still the same damaged version: stays reported
         const r = await this.remote.read(f.path);
         if (!r) continue; // vanished between list and read
         try {
@@ -271,7 +274,6 @@ export class SyncEngine {
         } catch (e) {
           if (!(e instanceof BadFileError)) throw e;
           this.bad.set(f.path, f.sha);
-          damaged = true;
         }
       }
     } finally {
@@ -279,7 +281,6 @@ export class SyncEngine {
       for (const s of changed) this.rebuild(s);
       if (changed.size) this.emit();
     }
-    return damaged;
   }
 
   /** Push the outbox: one write per own file. Returns true if an own file could not be opened. */
@@ -334,7 +335,7 @@ export class SyncEngine {
     const text = JSON.stringify(await seal(key, events, path));
     const sha = await this.remote.write(path, text, base?.sha);
     this.files.set(path, { sha, text, spaceId, events });
-    await this.cache.set(FILE_PREFIX + path, { sha, text } satisfies CachedFile);
+    await this.cacheSet(FILE_PREFIX + path, { sha, text } satisfies CachedFile);
   }
 
   /** Decrypt a remote file; on success store it in memory and (encrypted) in the cache. */
@@ -342,7 +343,7 @@ export class SyncEngine {
     const events = await this.decryptFile(key, path, text);
     const f: MemFile = { sha, text, spaceId, events };
     this.files.set(path, f);
-    await this.cache.set(FILE_PREFIX + path, { sha, text } satisfies CachedFile);
+    await this.cacheSet(FILE_PREFIX + path, { sha, text } satisfies CachedFile);
     return f;
   }
 
@@ -363,8 +364,19 @@ export class SyncEngine {
     return evs.filter((e): e is Event => typeof e === 'object' && e !== null && !Array.isArray(e));
   }
 
+  /** Best-effort cache write: the cache is an optimization, and ephemeral mode never persists. */
+  private async cacheSet(k: string, v: unknown): Promise<void> {
+    if (this.mode === 'ephemeral') return;
+    try {
+      await this.cache.set(k, v);
+    } catch {
+      /* storage unavailable: memory state is authoritative for this session */
+    }
+  }
+
   /** Persist the current outbox of a space, sealed. Serialized so writes land in order. */
   private persistOutbox(spaceId: ID): Promise<void> {
+    if (this.mode === 'ephemeral') return Promise.resolve();
     const run = async () => {
       const ck = OUTBOX_PREFIX + spaceId;
       const evs = this.outbox.get(spaceId);
