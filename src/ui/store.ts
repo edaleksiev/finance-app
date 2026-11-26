@@ -1,0 +1,208 @@
+import { useEffect, useState } from 'preact/hooks';
+import { DEFAULT_FORMAT } from '../core/money';
+import { newId } from '../core/ids';
+import { setLang, type Lang, type MsgKey } from '../i18n';
+import { IdbCache, makeCache, type LocalCache } from '../storage/cache';
+import {
+  ephemeralSettings,
+  loadDeviceSettings,
+  saveDeviceSettings,
+  wipeDevice,
+  type DeviceMode,
+  type DeviceSettings,
+  type WipeResult,
+} from '../storage/deviceSettings';
+import { SyncEngine } from '../sync/engine';
+import type { Session } from '../vault/vault';
+import { errorKey } from './errors';
+import { go } from './router';
+
+export interface AppState {
+  session?: Session;
+  engine?: SyncEngine;
+  settings: DeviceSettings;
+  /** false until the device type was chosen (or loaded from storage) */
+  configured: boolean;
+  notice?: MsgKey;
+}
+
+export const AUTO_LOCK_MS = 10 * 60_000;
+export const HIDDEN_LOCK_MS = 60_000;
+const ACTIVITY = ['pointerdown', 'keydown', 'touchstart'] as const;
+
+function defaults(): DeviceSettings {
+  return { mode: 'trusted', lang: 'en', deviceId: newId(), numberFormat: { ...DEFAULT_FORMAT } };
+}
+
+function initial(): AppState {
+  const loaded = loadDeviceSettings();
+  const settings = loaded ?? defaults();
+  setLang(settings.lang);
+  return { settings, configured: loaded !== null };
+}
+
+let state: AppState = initial();
+let version = 0;
+const subs = new Set<() => void>();
+let idle: ReturnType<typeof setTimeout> | null = null;
+let hiddenTimer: ReturnType<typeof setTimeout> | null = null;
+let hiddenAt = 0;
+let armed = false;
+let devCache: IdbCache | null = null;
+
+function set(p: Partial<AppState>): void {
+  state = { ...state, ...p };
+  version++;
+  for (const f of [...subs]) f();
+}
+
+export function getState(): AppState {
+  return state;
+}
+
+/** Device-level storage (remembered login code, PIN). null in ephemeral mode: nothing is ever stored. */
+export function deviceCache(): LocalCache | null {
+  if (state.settings.mode !== 'trusted') return null;
+  return (devCache ??= new IdbCache());
+}
+
+// ---------- auto-lock ----------
+
+function resetIdle(): void {
+  if (idle !== null) clearTimeout(idle);
+  idle = setTimeout(lock, AUTO_LOCK_MS);
+}
+function onVisibility(): void {
+  if (state.settings.mode !== 'ephemeral') return;
+  if (document.visibilityState === 'hidden') {
+    hiddenAt = Date.now();
+    if (hiddenTimer !== null) clearTimeout(hiddenTimer);
+    hiddenTimer = setTimeout(lock, HIDDEN_LOCK_MS);
+  } else {
+    if (hiddenTimer !== null) clearTimeout(hiddenTimer);
+    hiddenTimer = null;
+    if (hiddenAt && Date.now() - hiddenAt > HIDDEN_LOCK_MS) lock();
+    hiddenAt = 0;
+  }
+}
+function onPageHide(): void {
+  if (state.settings.mode === 'ephemeral') lock();
+}
+function arm(): void {
+  if (armed) return;
+  armed = true;
+  for (const ev of ACTIVITY) window.addEventListener(ev, resetIdle, { passive: true, capture: true });
+  window.addEventListener('pagehide', onPageHide);
+  document.addEventListener('visibilitychange', onVisibility);
+  resetIdle();
+}
+function disarm(): void {
+  if (!armed) return;
+  armed = false;
+  for (const ev of ACTIVITY) window.removeEventListener(ev, resetIdle, { capture: true });
+  window.removeEventListener('pagehide', onPageHide);
+  document.removeEventListener('visibilitychange', onVisibility);
+  if (idle !== null) clearTimeout(idle);
+  if (hiddenTimer !== null) clearTimeout(hiddenTimer);
+  idle = hiddenTimer = null;
+  hiddenAt = 0;
+}
+
+// ---------- actions ----------
+
+/** Drops session, engine and (ephemeral) the in-memory cache with it; routes to the lock screen. */
+export function lock(): void {
+  state.engine?.stop();
+  disarm();
+  set({ session: undefined, engine: undefined, notice: undefined });
+  go('/lock');
+}
+
+/** Builds and starts the sync engine for an unlocked session. Does not navigate. */
+export async function startSession(session: Session, o: { loginCode?: string } = {}): Promise<void> {
+  const settings = state.settings;
+  if (!state.configured) {
+    saveDeviceSettings(settings); // no-op in ephemeral mode
+    set({ configured: true });
+  }
+  if (o.loginCode && settings.mode === 'trusted') {
+    try {
+      await deviceCache()?.set('login', o.loginCode);
+    } catch {
+      /* storage unavailable: the code just is not remembered */
+    }
+  }
+  const engine = new SyncEngine({
+    remote: session.remote,
+    cache: makeCache(settings.mode),
+    keyring: session.keyring,
+    deviceId: session.deviceId,
+    userId: session.userId,
+    mode: settings.mode,
+  });
+  let notice: MsgKey | undefined;
+  try {
+    await engine.load();
+  } catch (e) {
+    notice = errorKey(e);
+  }
+  state.engine?.stop();
+  set({ session, engine, notice });
+  arm();
+  engine.start();
+}
+
+export function chooseMode(mode: DeviceMode): void {
+  const lang = state.settings.lang;
+  if (mode === 'ephemeral') {
+    set({ settings: ephemeralSettings(lang), configured: true });
+  } else {
+    const settings: DeviceSettings = { ...state.settings, mode: 'trusted' };
+    saveDeviceSettings(settings);
+    set({ settings, configured: true });
+  }
+}
+
+export function changeLang(lang: Lang): void {
+  setLang(lang);
+  const settings = { ...state.settings, lang };
+  saveDeviceSettings(settings);
+  set({ settings });
+}
+
+export function dismissNotice(): void {
+  set({ notice: undefined });
+}
+
+/** Clears everything this app stored on the device and returns to the first-visit screen. */
+export async function forgetDevice(): Promise<WipeResult> {
+  const r = await wipeDevice();
+  devCache = null;
+  const settings = defaults();
+  settings.lang = state.settings.lang;
+  set({ settings, configured: false });
+  return r;
+}
+
+export function resetStoreForTests(): void {
+  disarm();
+  state.engine?.stop();
+  devCache = null;
+  state = initial();
+  version++;
+  for (const f of [...subs]) f();
+}
+
+export function useApp() {
+  const [, force] = useState(0);
+  const seen = version;
+  useEffect(() => {
+    const f = () => force((n) => n + 1);
+    subs.add(f);
+    if (version !== seen) f();
+    return () => {
+      subs.delete(f);
+    };
+  }, []);
+  return { ...state, lock, startSession, chooseMode, changeLang, dismissNotice, forgetDevice, deviceCache };
+}
