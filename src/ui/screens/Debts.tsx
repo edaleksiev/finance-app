@@ -147,8 +147,8 @@ function DebtList(p: { ctx: C; spaceId: ID; state: SpaceState; base: string }) {
           </label>
         </div>
         {currencies.length > 1 ? <CurrencySelect label={t('debt.currency')} value={cur} options={currencies} onChange={setCurrency} /> : null}
-        <AmountInput label={t('debt.total')} value={total} onInput={setTotal} />
-        <AmountInput label={t('debt.installment')} value={installment} onInput={setInstallment} />
+        <AmountInput label={t('debt.total')} value={total} onInput={setTotal} currency={cur || undefined} format={numberFormat} />
+        <AmountInput label={t('debt.installment')} value={installment} onInput={setInstallment} currency={cur || undefined} format={numberFormat} />
         <div class="field">
           <label>
             <span>{t('debt.count')}</span>
@@ -283,7 +283,7 @@ function DebtDetail(p: { ctx: C; spaceId: ID; state: SpaceState; debtId: ID; bas
             <input type="date" value={date} onInput={(e) => setDate(e.currentTarget.value)} />
           </label>
         </div>
-        <AmountInput label={t('debt.payAmount')} value={amount} onInput={setAmount} />
+        <AmountInput label={t('debt.payAmount')} value={amount} onInput={setAmount} currency={debt.currency} format={numberFormat} />
         {tried && !valid ? <p class="error" role="alert">{t('debt.invalid')}</p> : null}
         <button type="button" disabled={saver.busy} onClick={() => void addPayment()}>{t('debt.addPayment')}</button>
       </section>

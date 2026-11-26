@@ -202,12 +202,12 @@ export function QuickAdd(p: ScreenCtx & { spaceId?: ID }) {
         </div>
       ) : null}
 
-      <AmountInput big label={mode === 'exchange' ? t('add.fromAmount') : t('add.amount')} value={amount} onInput={setAmount} />
+      <AmountInput big label={mode === 'exchange' ? t('add.fromAmount') : t('add.amount')} value={amount} onInput={setAmount} currency={mode === 'debt' ? debt?.currency : cur} format={numberFormat} />
 
       {mode === 'exchange' ? (
         <>
           {currencies.length > 1 ? <CurrencySelect label={t('add.fromCurrency')} value={cur} options={currencies} onChange={setCurrency} /> : null}
-          <AmountInput label={t('add.toAmount')} value={toAmount} onInput={setToAmount} />
+          <AmountInput label={t('add.toAmount')} value={toAmount} onInput={setToAmount} currency={toCur || undefined} format={numberFormat} />
           {currencies.length > 1 ? <CurrencySelect label={t('add.toCurrency')} value={toCur} options={currencies.filter((c) => c !== cur)} onChange={setToCurrency} /> : null}
           {positive && toMinor !== null && toMinor > 0 ? <p class="ok">{t('add.rate', { rate: rateText(minor, toMinor, numberFormat.decimal) })}</p> : null}
         </>

@@ -1,8 +1,13 @@
-import type { Currency, Minor } from '../../core/money';
+import { formatAmount, parseAmount, type Currency, type Minor, type NumberFormat } from '../../core/money';
 import { t } from '../../i18n';
+import { getState } from '../store';
 
-/** Big numeric field; the raw text is parsed by the caller with parseAmount. */
-export function AmountInput(p: { label: string; value: string; onInput: (v: string) => void; big?: boolean }) {
+/**
+ * Big numeric field; the raw text is parsed by the caller with parseAmount. With `currency`, a line below
+ * echoes how the text is read ("Reads as 0,50 €"), so "0,500" or "1.234" surprises show before saving.
+ */
+export function AmountInput(p: { label: string; value: string; onInput: (v: string) => void; big?: boolean; currency?: Currency; format?: NumberFormat }) {
+  const parsed = p.currency && p.value.trim() !== '' ? parseAmount(p.value) : null;
   return (
     <div class="field">
       <label>
@@ -17,6 +22,9 @@ export function AmountInput(p: { label: string; value: string; onInput: (v: stri
           onInput={(e) => p.onInput(e.currentTarget.value)}
         />
       </label>
+      {parsed !== null && p.currency ? (
+        <small class="echo">{t('add.readsAs', { amount: formatAmount(parsed, p.currency, p.format ?? getState().settings.numberFormat) })}</small>
+      ) : null}
     </div>
   );
 }

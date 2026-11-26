@@ -121,6 +121,7 @@ export const en = {
   'add.toAmount': 'To amount',
   'add.toCurrency': 'To currency',
   'add.rate': 'Rate: {rate}',
+  'add.readsAs': 'Reads as {amount}',
   'add.needTwoCurrencies': 'Exchange needs at least two currencies in this space.',
   'add.debt.choose': 'Debt',
   'add.debt.none': 'There are no open debts.',

@@ -10,7 +10,8 @@ export const DEFAULT_FORMAT: NumberFormat = { decimal: ',', group: '.' };
 /** Valid grouped integer part: 1-3 digits then groups of exactly 3. */
 function groupedInt(s: string, sep: string): string | null {
   const parts = s.split(sep);
-  if (!/^\d{1,3}$/.test(parts[0])) return null;
+  // a first group starting with 0 ("0,500", "0.123,45") is never thousands grouping
+  if (!/^\d{1,3}$/.test(parts[0]) || (parts.length > 1 && parts[0].startsWith('0'))) return null;
   for (let i = 1; i < parts.length; i++) if (!/^\d{3}$/.test(parts[i])) return null;
   return parts.join('');
 }

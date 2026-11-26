@@ -42,6 +42,17 @@ describe('QuickAdd', () => {
     expect(screen.queryByLabelText('Currency')).toBeNull();
   });
 
+  it('echoes how the typed amount is read', () => {
+    const { engine } = fakeEngine(seed());
+    render(<QuickAdd spaceId="s1" engine={engine} session={session(['s1', 's2', 'adm'])} />);
+    amount('0,5');
+    expect(screen.getByText('Reads as 0,50 USD')).toBeTruthy();
+    amount('1.234');
+    expect(screen.getByText('Reads as 1.234,00 USD')).toBeTruthy();
+    amount('0,500');
+    expect(screen.queryByText(/Reads as/)).toBeNull();
+  });
+
   it('disables save for invalid or zero amounts', () => {
     const { engine } = fakeEngine(seed());
     render(<QuickAdd spaceId="s1" engine={engine} session={session(['s1'])} />);

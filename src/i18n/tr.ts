@@ -123,6 +123,7 @@ export const tr: Record<keyof typeof en, string> = {
   'add.toAmount': 'Gelen tutar',
   'add.toCurrency': 'Gelen para birimi',
   'add.rate': 'Kur: {rate}',
+  'add.readsAs': 'Okunan tutar: {amount}',
   'add.needTwoCurrencies': 'Döviz için bu alanda en az iki para birimi gerekir.',
   'add.debt.choose': 'Borç',
   'add.debt.none': 'Açık borç yok.',

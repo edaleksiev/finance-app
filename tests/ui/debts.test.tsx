@@ -59,6 +59,15 @@ describe('Debts', () => {
     expect(await screen.findByText('3 of 10 paid, 7 left')).toBeTruthy();
   });
 
+  it('echoes how the total and installment are read', () => {
+    const { engine } = fakeEngine({ s1: base() });
+    render(<Debts spaceId="s1" engine={engine} session={session(['s1'])} />);
+    type('Total amount', '2500');
+    type('Installment amount', '100,5');
+    expect(screen.getByText('Reads as 2.500,00 USD')).toBeTruthy();
+    expect(screen.getByText('Reads as 100,50 USD')).toBeTruthy();
+  });
+
   it('without the monthly-fixed checkbox only the debt and payments are written', async () => {
     const { engine, calls } = fakeEngine({ s1: base() });
     render(<Debts spaceId="s1" engine={engine} session={session(['s1'])} />);

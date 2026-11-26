@@ -9,6 +9,8 @@ describe('parseAmount', () => {
     ['1.234.567', 123456700], ['1,234,567', 123456700], ['1.2345', null], ['1,234.567', null],
     ['12a', null], ['5.', null], ['1.23.4', null], ['1234,567', null], ['12 5', null], ['.5', 50],
     ['1.234,5', 123450], ['0,05', 5],
+    // a leading "0" group is never thousands grouping: decimal with at most 2 digits, otherwise invalid
+    ['0,500', null], ['0.500', null], ['0,50', 50], ['0.5', 50], ['0.123,45', null], ['0,123.45', null], ['0.000.000', null],
   ];
   for (const [i, o] of cases) it(JSON.stringify(i), () => expect(parseAmount(i)).toBe(o));
 });
