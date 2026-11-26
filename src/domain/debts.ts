@@ -1,0 +1,74 @@
+import type { Minor } from '../core/money';
+import type { Debt, ID, SpaceState, Tx } from './types';
+
+const dim = (y: number, m: number) => new Date(Date.UTC(y, m, 0)).getUTCDate();
+const pad = (n: number, w = 2) => String(n).padStart(w, '0');
+
+/** Date in month (y, m + offset) on `day`, clamped to the month length. */
+function monthDate(y: number, m: number, offset: number, day: number): string {
+  const t = y * 12 + (m - 1) + offset;
+  const ny = Math.floor(t / 12);
+  const nm = (t % 12) + 1;
+  return `${pad(ny, 4)}-${pad(nm)}-${pad(Math.min(day, dim(ny, nm)))}`;
+}
+
+export function scheduleDates(debt: Debt): string[] {
+  const [y, m] = debt.firstDue.split('-').map(Number);
+  const out: string[] = [];
+  for (let i = 0; i < debt.count; i++) out.push(monthDate(y, m, i, debt.dueDay));
+  return out;
+}
+
+export interface DebtProgress {
+  paidCount: number;
+  paidAmount: Minor;
+  remainingAmount: Minor;
+  remainingCount: number;
+  nextDue?: string;
+  estimatedEnd?: string;
+  overdueCount: number;
+  payments: Tx[];
+}
+
+export function debtProgress(s: SpaceState, debtId: ID, today: string): DebtProgress {
+  const debt = s.debt[debtId];
+  if (!debt) throw new Error('unknown debt');
+  const payments = Object.values(s.tx)
+    .filter((t) => t.kind === 'expense' && t.debtId === debtId)
+    .sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  const counted = payments.filter((t) => t.currency === debt.currency);
+  const paidCount = counted.length;
+  const paidAmount = counted.reduce((a, t) => a + t.amount, 0);
+  const remainingAmount = Math.max(0, debt.total - paidAmount);
+  const remainingCount = Math.max(0, debt.count - paidCount);
+  const dates = scheduleDates(debt);
+  const overdueCount = Math.max(0, dates.filter((d) => d < today).length - paidCount);
+  let estimatedEnd: string | undefined;
+  if (remainingCount > 0 && dates.length > 0) {
+    const [y, m] = dates[dates.length - 1].split('-').map(Number);
+    estimatedEnd = monthDate(y, m, overdueCount, debt.dueDay);
+  }
+  return {
+    paidCount,
+    paidAmount,
+    remainingAmount,
+    remainingCount,
+    nextDue: remainingCount > 0 ? dates[paidCount] : undefined,
+    estimatedEnd,
+    overdueCount,
+    payments,
+  };
+}
+
+export function backfillPayments(debt: Debt, n: number, enteredBy: ID): Omit<Tx, 'id'>[] {
+  const dates = scheduleDates(debt).slice(0, Math.max(0, n));
+  return dates.map((date) => ({
+    kind: 'expense' as const,
+    date,
+    amount: debt.installment,
+    currency: debt.currency,
+    note: 'backfill',
+    enteredBy,
+    debtId: debt.id,
+  }));
+}
