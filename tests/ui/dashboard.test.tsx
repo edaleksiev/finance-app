@@ -59,6 +59,13 @@ describe('Dashboard', () => {
     expect(screen.queryByRole('link', { name: 'Currency' })).toBeNull();
   });
 
+  it('the header has a Lock button', () => {
+    const { engine } = setup();
+    render(<Dashboard spaceId="s1" engine={engine} session={session(['s1', 's2'])} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Lock' }));
+    expect(location.hash).toBe('#/lock');
+  });
+
   it('no forecast for a past period', () => {
     const { engine } = setup();
     render(<Dashboard spaceId="s1" engine={engine} session={session(['s1'])} />);

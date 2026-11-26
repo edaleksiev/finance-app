@@ -13,6 +13,7 @@ import { Bars } from '../components/Bars';
 import { PeriodPicker, usePeriod } from '../components/PeriodPicker';
 import { Progress } from '../components/Progress';
 import { spaceName, useCtx, type ScreenCtx } from '../ctx';
+import { lock } from '../store';
 
 const enc = encodeURIComponent;
 
@@ -70,7 +71,10 @@ export function Dashboard(p: ScreenCtx & { spaceId: ID }) {
 
   return (
     <main class="card">
-      <h1>{spaceName(state, p.spaceId)}</h1>
+      <div class="spread">
+        <h1>{spaceName(state, p.spaceId)}</h1>
+        <button type="button" class="secondary" onClick={() => lock()}>{t('common.lock')}</button>
+      </div>
       <nav class="row" aria-label={t('dash.title')}>
         <a href={`${base}/add`}>{t('home.add')}</a>
         <a href={`${base}/tx`}>{t('home.list')}</a>
