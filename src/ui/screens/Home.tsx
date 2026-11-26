@@ -22,6 +22,10 @@ export function Home() {
           {ids.map((id) => (
             <li key={id}>
               <a href={`#/s/${encodeURIComponent(id)}`}>{engine.state(id).meta?.name ?? id}</a>
+              <a class="fab" href={`#/s/${encodeURIComponent(id)}/add`} aria-label={`${t('home.add')}: ${engine.state(id).meta?.name ?? id}`}>
+                +
+              </a>
+              <a href={`#/s/${encodeURIComponent(id)}/tx`}>{t('home.list')}</a>
             </li>
           ))}
         </ul>

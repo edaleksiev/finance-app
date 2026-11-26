@@ -5,7 +5,9 @@ import { useApp } from './store';
 import { Home } from './screens/Home';
 import { Join } from './screens/Join';
 import { Lock, ModeChoice } from './screens/Lock';
+import { QuickAdd } from './screens/QuickAdd';
 import { Setup } from './screens/Setup';
+import { TxList } from './screens/TxList';
 
 const OPEN = new Set(['lock', 'setup', 'join']);
 
@@ -21,12 +23,15 @@ export function App() {
     else if (leave) go('/');
   }, [locked, leave, app.configured]);
 
+  const spaceOk = !!app.session && app.session.keyring.spaceIds().includes(route.params.spaceId ?? '');
   let body;
   if (!signedIn && !app.configured) body = <ModeChoice />; // device type first, then the requested route
   else if (leave) body = <Home />;
   else if (locked || route.name === 'lock') body = <Lock />;
   else if (route.name === 'setup') body = <Setup />;
   else if (route.name === 'join') body = <Join />;
+  else if (route.name === 'add' && spaceOk) body = <QuickAdd spaceId={route.params.spaceId} />;
+  else if (route.name === 'tx' && spaceOk) body = <TxList spaceId={route.params.spaceId} />;
   else body = <Home />; // later tasks add the other screens
 
   return (
