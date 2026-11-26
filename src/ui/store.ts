@@ -13,7 +13,7 @@ import {
   type WipeResult,
 } from '../storage/deviceSettings';
 import { SyncEngine } from '../sync/engine';
-import { syncGrants, updateToken, type GrantResult, type Session } from '../vault/vault';
+import { mergeNewGrants, syncGrants, updateToken, type GrantResult, type Session } from '../vault/vault';
 import { SAFE_ID } from '../vault/codes';
 import { errorKey } from './errors';
 import { clearPin, enablePin } from './pin';
@@ -37,6 +37,8 @@ export interface AppState {
 }
 
 export const AUTO_LOCK_MS = 10 * 60_000;
+/** Members look for new grants when the app regains focus, at most this often. */
+export const GRANT_CHECK_MS = 10 * 60_000;
 export const HIDDEN_LOCK_MS = 60_000;
 const ACTIVITY = ['pointerdown', 'keydown', 'touchstart'] as const;
 
@@ -59,6 +61,8 @@ let hiddenTimer: ReturnType<typeof setTimeout> | null = null;
 let hiddenAt = 0;
 let armed = false;
 let devCache: IdbCache | null = null;
+let lastGrantCheck = 0;
+let grantCheckBusy = false;
 
 function set(p: Partial<AppState>): void {
   state = { ...state, ...p };
@@ -107,12 +111,36 @@ function onVisibility(): void {
 function onPageHide(): void {
   if (state.settings.mode === 'ephemeral') lock();
 }
+/** Member: spaces granted while the app is open become visible without locking and unlocking again. */
+async function memberGrantCheck(): Promise<void> {
+  const s = state.session;
+  if (!s || s.role !== 'member' || grantCheckBusy) return;
+  if (document.visibilityState === 'hidden' || Date.now() - lastGrantCheck < GRANT_CHECK_MS) return;
+  grantCheckBusy = true;
+  lastGrantCheck = Date.now();
+  try {
+    const added = await mergeNewGrants(s);
+    if (added.length > 0 && state.session === s) {
+      set({}); // re-render: the space lists read the keyring
+      void state.engine?.syncOnce(); // pull the new spaces' files
+    }
+  } catch {
+    /* offline: tried again at a later focus */
+  } finally {
+    grantCheckBusy = false;
+  }
+}
+function onFocusCheck(): void {
+  void memberGrantCheck();
+}
 function arm(): void {
   if (armed) return;
   armed = true;
   for (const ev of ACTIVITY) window.addEventListener(ev, resetIdle, { passive: true, capture: true });
   window.addEventListener('pagehide', onPageHide);
   document.addEventListener('visibilitychange', onVisibility);
+  window.addEventListener('focus', onFocusCheck);
+  document.addEventListener('visibilitychange', onFocusCheck);
   resetIdle();
 }
 function disarm(): void {
@@ -121,6 +149,8 @@ function disarm(): void {
   for (const ev of ACTIVITY) window.removeEventListener(ev, resetIdle, { capture: true });
   window.removeEventListener('pagehide', onPageHide);
   document.removeEventListener('visibilitychange', onVisibility);
+  window.removeEventListener('focus', onFocusCheck);
+  document.removeEventListener('visibilitychange', onFocusCheck);
   if (idle !== null) clearTimeout(idle);
   if (hiddenTimer !== null) clearTimeout(hiddenTimer);
   idle = hiddenTimer = null;
@@ -170,6 +200,7 @@ export async function startSession(session: Session, o: { loginCode?: string; pi
     notice = errorKey(e);
   }
   state.engine?.stop();
+  lastGrantCheck = Date.now(); // the unlock just merged grants
   set({ session, engine, notice });
   arm();
   engine.start();
@@ -348,6 +379,8 @@ export function resetStoreForTests(): void {
   devCache = null;
   state = initial();
   onboarding = false;
+  lastGrantCheck = 0;
+  grantCheckBusy = false;
   version++;
   for (const f of [...subs]) f();
 }

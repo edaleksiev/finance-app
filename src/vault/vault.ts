@@ -395,6 +395,16 @@ async function mergeGrants(s: Session): Promise<void> {
   }
 }
 
+/**
+ * Member, while unlocked: adopt grants written since the unlock (e.g. a space the admin just created).
+ * Returns the ids of the spaces added to the session's keyring. Never throws for damaged grants.
+ */
+export async function mergeNewGrants(s: Session): Promise<ID[]> {
+  const before = new Set(Object.keys(s.keyFile.spaces));
+  await mergeGrants(s);
+  return Object.keys(s.keyFile.spaces).filter((id) => !before.has(id));
+}
+
 // ---------- short-lived sync engine for meta/admin records ----------
 
 function pullOk(st: SyncStatus): void {

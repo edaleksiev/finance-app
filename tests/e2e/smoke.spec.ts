@@ -130,7 +130,10 @@ async function main(): Promise<void> {
 
     // --- add an expense in Space 2
     await page.getByRole('link', { name: 'Add transaction: Space 2' }).click();
+    // the space was created on People: it has the default categories too
+    await page.getByRole('button', { name: /Groceries/ }).waitFor();
     await page.getByLabel('Amount').fill('23,40');
+    await page.getByText('Reads as 23,40 €').waitFor();
     await shot(page, 'add-expense');
     await page.getByRole('button', { name: 'Save', exact: true }).click();
     await page.getByText('Saved', { exact: true }).waitFor();

@@ -115,6 +115,25 @@ describe('people access', () => {
   });
 });
 
+describe('member grants while unlocked', () => {
+  it('a space granted while the member is signed in appears on the next focus after 10 minutes', async () => {
+    const m = await member();
+    chooseMode('trusted');
+    await startSession(m);
+    const { createSpace } = await import('../../src/vault/vault');
+    const r = await createSpace(admin, { name: 'Space 5', kind: 'shared', currencies: ['USD'], baseCurrency: 'USD', periodStartDay: 1, memberIds: [m.userId] });
+    expect(await remote.read(`grants/${m.userId}/${r.spaceId}.enc`)).not.toBeNull();
+    window.dispatchEvent(new Event('focus')); // too soon after unlock: no check
+    await new Promise((res) => setTimeout(res, 50));
+    expect(m.keyring.key(r.spaceId)).toBeUndefined();
+    const now = Date.now();
+    vi.spyOn(Date, 'now').mockReturnValue(now + 10 * 60_000 + 1);
+    window.dispatchEvent(new Event('focus'));
+    await waitFor(() => expect(getState().session!.keyring.key(r.spaceId)).toBeTruthy());
+    await waitFor(async () => expect(await remote.read(`grants/${m.userId}/${r.spaceId}.enc`)).toBeNull());
+  });
+});
+
 describe('settings', () => {
   it('update token rebuilds the remote with the new token and tells the admin to reissue invites', async () => {
     const factory = vi.fn(() => remote);
