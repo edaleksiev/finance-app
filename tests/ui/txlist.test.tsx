@@ -95,3 +95,76 @@ describe('TxList', () => {
     expect(confirm).not.toHaveBeenCalled();
   });
 });
+
+describe('TxList robustness', () => {
+  it('bulk failure shows an error, keeps selection, no unhandled rejection', async () => {
+    const { engine, calls, failAttempts } = setup();
+    failAttempts(1);
+    const unhandled = vi.fn();
+    process.on('unhandledRejection', unhandled);
+    view(engine);
+    fireEvent.click(screen.getByRole('button', { name: 'Select' }));
+    for (const id of ['t2', 't3']) fireEvent.click(within(screen.getByTestId(`tx-${id}`)).getByRole('checkbox'));
+    fireEvent.change(screen.getByLabelText('Set category'), { target: { value: 'c2' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
+    expect(await screen.findByRole('alert')).toBeTruthy();
+    expect(screen.getByText('2 selected')).toBeTruthy();
+    await new Promise((r) => setTimeout(r, 0));
+    process.off('unhandledRejection', unhandled);
+    expect(unhandled).not.toHaveBeenCalled();
+    expect(calls.length).toBe(0);
+  });
+
+  it('edit save failure keeps the sheet open with an error; double click saves once', async () => {
+    const { engine, calls, failAttempts } = setup();
+    failAttempts(1);
+    view(engine);
+    fireEvent.click(within(screen.getByTestId('tx-t1')).getByRole('button'));
+    const dlg = screen.getByRole('dialog');
+    fireEvent.input(within(dlg).getAllByRole('textbox')[0], { target: { value: '12,50' } });
+    fireEvent.click(within(dlg).getByRole('button', { name: 'Save changes' }));
+    expect(await within(dlg).findByRole('alert')).toBeTruthy();
+    expect(screen.queryByRole('dialog')).toBeTruthy();
+    const b = within(dlg).getByRole('button', { name: 'Save changes' });
+    fireEvent.click(b);
+    fireEvent.click(b);
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(calls.length).toBe(1);
+  });
+
+  it('transfer delete retry finishes the missing counterpart del', async () => {
+    const m = [{ userId: 'u1', displayName: 'User A' }];
+    const { engine, calls, failAttempts } = fakeEngine({
+      s1: [
+        metaEv({ id: 's1', name: 'Space 1', currencies: ['USD'], baseCurrency: 'USD', periodStartDay: 1, members: m }),
+        put('transfer', 'l1', { transferId: 'T', direction: 'out', counterpartSpaceId: 's2', date: '2026-11-03', amount: 1000, currency: 'USD', enteredBy: 'u1' }),
+      ],
+      s2: [
+        metaEv({ id: 's2', name: 'Space 2', currencies: ['USD'], baseCurrency: 'USD', periodStartDay: 1, members: m }),
+        put('transfer', 'l2', { transferId: 'T', direction: 'in', counterpartSpaceId: 's1', date: '2026-11-03', amount: 1000, currency: 'USD', enteredBy: 'u1' }),
+      ],
+    });
+    failAttempts(2);
+    view(engine);
+    fireEvent.click(within(screen.getByTestId('tx-l1')).getByRole('button'));
+    fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Yes, delete' }));
+    expect(await screen.findByRole('alert', {}, { timeout: 2000 })).toBeTruthy();
+    expect(screen.getByRole('dialog')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Yes, delete' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(engine.state('s2').transfer['l2']).toBeUndefined();
+    expect(engine.state('s1').transfer['l1']).toBeUndefined();
+    expect(calls.filter((c) => c.spaceId === 's2').length).toBe(1);
+  });
+
+  it('clears the selection when a filter changes', () => {
+    const { engine } = setup();
+    view(engine);
+    fireEvent.click(screen.getByRole('button', { name: 'Select' }));
+    fireEvent.click(within(screen.getByTestId('tx-t2')).getByRole('checkbox'));
+    expect(screen.getByText('1 selected')).toBeTruthy();
+    fireEvent.input(screen.getByLabelText('Search notes'), { target: { value: 'x' } });
+    expect(screen.getByText('0 selected')).toBeTruthy();
+  });
+});

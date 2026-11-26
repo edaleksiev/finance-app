@@ -77,7 +77,7 @@ describe('QuickAdd', () => {
     fireEvent.click(screen.getByRole('tab', { name: 'Exchange' }));
     amount('100');
     fireEvent.input(screen.getAllByRole('textbox')[1], { target: { value: '92,5' } });
-    expect(screen.getByText('Rate: 0.9250')).toBeTruthy();
+    expect(screen.getByText('Rate: 0,9250')).toBeTruthy();
     fireEvent.click(saveBtn());
     await waitFor(() => expect(calls.length).toBe(1));
     expect(calls[0].e).toMatchObject({ type: 'exchange', data: { fromAmount: 10000, fromCurrency: 'USD', toAmount: 9250, toCurrency: 'EUR' } });
@@ -103,5 +103,58 @@ describe('last used space', () => {
     expect(deviceCache()).toBeNull();
     await saveLastSpace('s2');
     expect(await loadLastSpace()).toBe('s2');
+  });
+});
+
+describe('QuickAdd robustness', () => {
+  it('transfer retry after a failed in-leg reuses ids and writes only the missing leg', async () => {
+    const { engine, calls, failAttempts } = fakeEngine(seed());
+    failAttempts(2);
+    render(<QuickAdd spaceId="s1" engine={engine} session={session(['s1', 's2'])} />);
+    fireEvent.click(screen.getByRole('tab', { name: 'Transfer' }));
+    amount('100');
+    fireEvent.click(saveBtn());
+    expect(await screen.findByText(/partially saved/i)).toBeTruthy();
+    expect(calls.length).toBe(1);
+    fireEvent.click(saveBtn());
+    await waitFor(() => expect(calls.length).toBe(2));
+    expect(calls[1].spaceId).toBe('s2');
+    expect(calls[1].e.data!.transferId).toBe(calls[0].e.data!.transferId);
+    expect(calls[1].e.data).toMatchObject({ direction: 'in', counterpartSpaceId: 's1' });
+    await screen.findByText('Saved');
+    // a fresh transfer afterwards gets a new id
+    amount('50');
+    fireEvent.click(saveBtn());
+    await waitFor(() => expect(calls.length).toBe(4));
+    expect(calls[2].e.data!.transferId).not.toBe(calls[0].e.data!.transferId);
+  });
+
+  it('requires a valid date', () => {
+    const { engine } = fakeEngine(seed());
+    const { container } = render(<QuickAdd spaceId="s1" engine={engine} session={session(['s1'])} />);
+    amount('10');
+    expect(saveBtn().disabled).toBe(false);
+    fireEvent.input(container.querySelector('input[type=date]')!, { target: { value: '' } });
+    expect(saveBtn().disabled).toBe(true);
+  });
+
+  it('two rapid clicks make one record call', async () => {
+    const { engine, calls } = fakeEngine(seed());
+    render(<QuickAdd spaceId="s1" engine={engine} session={session(['s1'])} />);
+    amount('10');
+    const b = saveBtn();
+    fireEvent.click(b);
+    fireEvent.click(b);
+    await screen.findByText('Saved');
+    expect(calls.length).toBe(1);
+  });
+
+  it('clears the debt prefill when leaving the debt tab', () => {
+    const { engine } = fakeEngine(seed());
+    render(<QuickAdd spaceId="s1" engine={engine} session={session(['s1'])} />);
+    fireEvent.click(screen.getByRole('tab', { name: 'Debt payment' }));
+    expect((screen.getAllByRole('textbox')[0] as HTMLInputElement).value).toBe('25,00');
+    fireEvent.click(screen.getByRole('tab', { name: 'Expense' }));
+    expect((screen.getAllByRole('textbox')[0] as HTMLInputElement).value).toBe('');
   });
 });

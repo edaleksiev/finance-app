@@ -108,6 +108,7 @@ export const en = {
   'add.space': 'Space',
   'add.save': 'Save',
   'add.saved': 'Saved',
+  'add.partial': 'Partially saved. Tap Save again to finish.',
   'add.saveFailed': 'Could not save',
   'add.targetSpace': 'Transfer to',
   'add.noTarget': 'There is no other space to transfer to.',

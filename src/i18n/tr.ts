@@ -110,6 +110,7 @@ export const tr: Record<keyof typeof en, string> = {
   'add.space': 'Alan',
   'add.save': 'Kaydet',
   'add.saved': 'Kaydedildi',
+  'add.partial': "Kısmen kaydedildi. Bitirmek için tekrar Kaydet'e dokun.",
   'add.saveFailed': 'Kaydedilemedi',
   'add.targetSpace': 'Şuraya aktar',
   'add.noTarget': 'Aktarılacak başka bir alan yok.',

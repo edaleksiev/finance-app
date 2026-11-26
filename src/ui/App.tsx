@@ -1,5 +1,6 @@
 import { useEffect } from 'preact/hooks';
 import { t } from '../i18n';
+import { userSpaceIds } from './ctx';
 import { go, useRoute } from './router';
 import { useApp } from './store';
 import { Home } from './screens/Home';
@@ -23,7 +24,7 @@ export function App() {
     else if (leave) go('/');
   }, [locked, leave, app.configured]);
 
-  const spaceOk = !!app.session && app.session.keyring.spaceIds().includes(route.params.spaceId ?? '');
+  const spaceOk = !!app.session && userSpaceIds(app.session).includes(route.params.spaceId ?? '');
   let body;
   if (!signedIn && !app.configured) body = <ModeChoice />; // device type first, then the requested route
   else if (leave) body = <Home />;

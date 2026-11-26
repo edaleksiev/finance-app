@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'preact/hooks';
+import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { formatAmount, parseAmount, type Currency, type Minor, type NumberFormat } from '../../core/money';
 import { periodOf, shiftPeriod, todayISO } from '../../core/period';
 import type { Category, ID, SpaceState } from '../../domain/types';
@@ -50,6 +50,12 @@ export function TxList(p: ScreenCtx & { spaceId: ID }) {
   const [selecting, setSelecting] = useState(false);
   const [picked, setPicked] = useState<Set<ID>>(new Set());
   const [bulkCat, setBulkCat] = useState('');
+  const [bulkErr, setBulkErr] = useState(false);
+  const bulkBusy = useRef(false);
+  useEffect(() => {
+    setPicked(new Set());
+    setBulkErr(false);
+  }, [fCat, fMember, fType, q, period.shift]);
 
   const state = ctx?.engine.state(p.spaceId);
   const startDay = state?.meta?.periodStartDay ?? 1;
@@ -91,10 +97,24 @@ export function TxList(p: ScreenCtx & { spaceId: ID }) {
       return n;
     });
   const applyBulk = async () => {
-    if (!bulkCat) return;
-    for (const id of picked) await engine.record(p.spaceId, { op: 'patch', type: 'tx', key: id, data: { categoryId: bulkCat } });
-    setPicked(new Set());
-    setSelecting(false);
+    if (!bulkCat || bulkBusy.current) return;
+    bulkBusy.current = true;
+    setBulkErr(false);
+    try {
+      for (const id of [...picked]) {
+        await engine.record(p.spaceId, { op: 'patch', type: 'tx', key: id, data: { categoryId: bulkCat } });
+        setPicked((s) => {
+          const n = new Set(s);
+          n.delete(id);
+          return n;
+        });
+      }
+      setSelecting(false);
+    } catch {
+      setBulkErr(true); // the not yet patched items stay selected
+    } finally {
+      bulkBusy.current = false;
+    }
   };
 
   return (
@@ -169,6 +189,11 @@ export function TxList(p: ScreenCtx & { spaceId: ID }) {
         ) : null}
       </div>
 
+      {bulkErr ? (
+        <p class="error" role="alert">
+          {t('add.saveFailed')}
+        </p>
+      ) : null}
       {days.length === 0 ? <p class="note">{t('tx.empty')}</p> : null}
       {days.map((d) => (
         <section key={d.date} class="day">
@@ -228,6 +253,21 @@ function EditSheet(p: { row: Row; cats: Category[]; engine: ScreenEngine; spaceI
   const [categoryId, setCategoryId] = useState(r.categoryId ?? '');
   const [note, setNote] = useState(r.note ?? '');
   const [confirm, setConfirm] = useState(false);
+  const [err, setErr] = useState(false);
+  const busy = useRef(false);
+  const run = async (fn: () => Promise<void>) => {
+    if (busy.current) return;
+    busy.current = true;
+    setErr(false);
+    try {
+      await fn();
+      p.onClose();
+    } catch {
+      setErr(true);
+    } finally {
+      busy.current = false;
+    }
+  };
 
   const minor = parseAmount(amount);
   const patch: Record<string, unknown> = {};
@@ -237,20 +277,22 @@ function EditSheet(p: { row: Row; cats: Category[]; engine: ScreenEngine; spaceI
   if (note !== (r.note ?? '')) patch.note = note;
   const valid = minor !== null && minor > 0 && Object.keys(patch).length > 0;
 
-  const save = async () => {
-    if (!valid) return;
-    await p.engine.record(p.spaceId, { op: 'patch', type: 'tx', key: r.id, data: patch });
-    p.onClose();
-  };
-  const del = async () => {
-    const type = r.kind === 'transfer' ? 'transfer' : r.kind === 'exchange' ? 'exchange' : 'tx';
-    await p.engine.record(p.spaceId, { op: 'del', type, key: r.id });
-    if (r.kind === 'transfer' && r.counterpartSpaceId && r.transferId) {
-      const other = Object.values(p.engine.state(r.counterpartSpaceId).transfer).find((l) => l.transferId === r.transferId);
-      if (other) await p.engine.record(r.counterpartSpaceId, { op: 'del', type: 'transfer', key: other.id });
-    }
-    p.onClose();
-  };
+  const save = () =>
+    valid
+      ? run(async () => {
+          await p.engine.record(p.spaceId, { op: 'patch', type: 'tx', key: r.id, data: patch });
+        })
+      : Promise.resolve();
+  // del is idempotent, so a retry after a half-finished transfer delete simply repeats both
+  const del = () =>
+    run(async () => {
+      const type = r.kind === 'transfer' ? 'transfer' : r.kind === 'exchange' ? 'exchange' : 'tx';
+      await p.engine.record(p.spaceId, { op: 'del', type, key: r.id });
+      if (r.kind === 'transfer' && r.counterpartSpaceId && r.transferId) {
+        const other = Object.values(p.engine.state(r.counterpartSpaceId).transfer).find((l) => l.transferId === r.transferId);
+        if (other) await p.engine.record(r.counterpartSpaceId, { op: 'del', type: 'transfer', key: other.id });
+      }
+    });
 
   return (
     <div class="sheet" role="dialog" aria-label={t('tx.edit')}>
@@ -287,8 +329,13 @@ function EditSheet(p: { row: Row; cats: Category[]; engine: ScreenEngine; spaceI
       ) : (
         <p class="note">{t('tx.readOnly')}</p>
       )}
+      {err ? (
+        <p class="error" role="alert">
+          {t('add.saveFailed')}
+        </p>
+      ) : null}
       {confirm ? (
-        <div role="alert">
+        <div role="group">
           <p>{t('tx.confirmDelete')}</p>
           <div class="row">
             <button type="button" onClick={() => void del()}>

@@ -7,9 +7,12 @@ export function fakeEngine(seed: Record<ID, Event[]> = {}) {
   const evs = new Map<ID, Event[]>(Object.entries(seed));
   const subs = new Set<() => void>();
   let n = 0;
+  let attempts = 0;
+  const failAt = new Set<number>();
   const calls: { spaceId: ID; e: Pick<Event, 'op' | 'type' | 'key' | 'data'> }[] = [];
   const engine: ScreenEngine = {
     async record(spaceId, e) {
+      if (failAt.has(++attempts)) throw new Error('boom');
       calls.push({ spaceId, e });
       const ev: Event = { id: `ev${++n}`, ts: 1_000_000 + n, device: 'd', user: 'u', ...e };
       evs.set(spaceId, [...(evs.get(spaceId) ?? []), ev]);
@@ -22,7 +25,9 @@ export function fakeEngine(seed: Record<ID, Event[]> = {}) {
       return () => subs.delete(f);
     },
   };
-  return { engine, calls };
+  /** Reject the given 1-based record() attempts. */
+  const failAttempts = (...a: number[]) => a.forEach((x) => failAt.add(x));
+  return { engine, calls, failAttempts };
 }
 
 let k = 0;

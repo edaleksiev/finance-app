@@ -1,13 +1,24 @@
-import { useEffect, useMemo, useState } from 'preact/hooks';
+import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { newId } from '../../core/ids';
 import { parseAmount, type Currency } from '../../core/money';
 import { todayISO } from '../../core/period';
-import { debtProgress, unpaidSchedule } from '../../domain/debts';
+import { unpaidSchedule } from '../../domain/debts';
 import type { ID } from '../../domain/types';
 import { t } from '../../i18n';
 import { AmountInput, CurrencySelect, plainAmount, rateText } from '../components/Amount';
 import { loadLastSpace, saveLastSpace, SpacePicker } from '../components/SpacePicker';
 import { spaceName, useCtx, userSpaceIds, type ScreenCtx } from '../ctx';
+
+const validDate = (d: string): boolean => /^\d{4}-\d{2}-\d{2}$/.test(d) && !Number.isNaN(Date.parse(d + 'T00:00:00Z')) && new Date(d + 'T00:00:00Z').toISOString().slice(0, 10) === d;
+
+interface PendingTransfer {
+  src: ID;
+  dst: ID;
+  outKey: ID;
+  inKey: ID;
+  leg: Record<string, unknown>;
+  outDone: boolean;
+}
 
 type Mode = 'expense' | 'income' | 'transfer' | 'exchange' | 'debt';
 const MODES: Mode[] = ['expense', 'income', 'transfer', 'exchange', 'debt'];
@@ -32,8 +43,10 @@ export function QuickAdd(p: ScreenCtx & { spaceId?: ID }) {
   const [toAmount, setToAmount] = useState('');
   const [toCurrency, setToCurrency] = useState<Currency>('');
   const [debtId, setDebtId] = useState<ID>('');
-  const [status, setStatus] = useState<'' | 'saved' | 'failed'>('');
+  const [status, setStatus] = useState<'' | 'saved' | 'failed' | 'partial'>('');
   const [busy, setBusy] = useState(false);
+  const inflight = useRef(false);
+  const pendingTransfer = useRef<PendingTransfer | null>(null);
 
   const ids = ctx ? userSpaceIds(ctx.session) : [];
   useEffect(() => {
@@ -60,12 +73,13 @@ export function QuickAdd(p: ScreenCtx & { spaceId?: ID }) {
   const toMinor = parseAmount(toAmount);
   const toCur = toCurrency && currencies.includes(toCurrency) && toCurrency !== cur ? toCurrency : currencies.find((c) => c !== cur) ?? '';
   const positive = minor !== null && minor > 0;
-  let valid = positive;
-  if (mode === 'transfer') valid = positive && tgt !== '';
-  if (mode === 'exchange') valid = positive && toMinor !== null && toMinor > 0 && currencies.length >= 2 && toCur !== '';
-  if (mode === 'debt') valid = positive && !!debt;
+  let valid = positive && validDate(date);
+  if (mode === 'transfer') valid = valid && tgt !== '';
+  if (mode === 'exchange') valid = valid && toMinor !== null && toMinor > 0 && currencies.length >= 2 && toCur !== '';
+  if (mode === 'debt') valid = valid && !!debt;
 
   const pickMode = (m: Mode) => {
+    if (mode === 'debt' && m !== 'debt') setAmount('');
     setMode(m);
     setStatus('');
     if (m === 'debt') prefillDebt(debt?.id);
@@ -79,7 +93,8 @@ export function QuickAdd(p: ScreenCtx & { spaceId?: ID }) {
   };
 
   const save = async () => {
-    if (!valid || minor === null || busy) return;
+    if (!valid || minor === null || inflight.current) return;
+    inflight.current = true;
     setBusy(true);
     setStatus('');
     try {
@@ -95,10 +110,30 @@ export function QuickAdd(p: ScreenCtx & { spaceId?: ID }) {
           data: { kind: 'expense', date, amount: minor, currency: debt.currency, debtId: debt.id, ...(categoryId ? { categoryId } : {}), ...noteVal, enteredBy: session.userId },
         });
       } else if (mode === 'transfer') {
-        const transferId = newId();
-        const leg = { transferId, date, amount: minor, currency: cur, ...noteVal, enteredBy: session.userId };
-        await engine.record(sid, { op: 'put', type: 'transfer', key: newId(), data: { ...leg, direction: 'out', counterpartSpaceId: tgt } });
-        await engine.record(tgt, { op: 'put', type: 'transfer', key: newId(), data: { ...leg, direction: 'in', counterpartSpaceId: sid } });
+        // ids and payload are fixed until both legs are written, so a retry only writes the missing leg
+        const pt: PendingTransfer = (pendingTransfer.current ??= {
+          src: sid,
+          dst: tgt,
+          outKey: newId(),
+          inKey: newId(),
+          outDone: false,
+          leg: { transferId: newId(), date, amount: minor, currency: cur, ...noteVal, enteredBy: session.userId },
+        });
+        try {
+          if (!pt.outDone) {
+            await engine.record(pt.src, { op: 'put', type: 'transfer', key: pt.outKey, data: { ...pt.leg, direction: 'out', counterpartSpaceId: pt.dst } });
+            pt.outDone = true;
+          }
+          await engine.record(pt.dst, { op: 'put', type: 'transfer', key: pt.inKey, data: { ...pt.leg, direction: 'in', counterpartSpaceId: pt.src } });
+        } catch (e) {
+          if (pt.outDone) {
+            setStatus('partial');
+            return;
+          }
+          pendingTransfer.current = null;
+          throw e;
+        }
+        pendingTransfer.current = null;
       } else if (mode === 'exchange' && toMinor !== null) {
         await engine.record(sid, {
           op: 'put', type: 'exchange', key: newId(),
@@ -113,6 +148,7 @@ export function QuickAdd(p: ScreenCtx & { spaceId?: ID }) {
     } catch {
       setStatus('failed');
     } finally {
+      inflight.current = false;
       setBusy(false);
     }
   };
@@ -173,7 +209,7 @@ export function QuickAdd(p: ScreenCtx & { spaceId?: ID }) {
           {currencies.length > 1 ? <CurrencySelect label={t('add.fromCurrency')} value={cur} options={currencies} onChange={setCurrency} /> : null}
           <AmountInput label={t('add.toAmount')} value={toAmount} onInput={setToAmount} />
           {currencies.length > 1 ? <CurrencySelect label={t('add.toCurrency')} value={toCur} options={currencies.filter((c) => c !== cur)} onChange={setToCurrency} /> : null}
-          {positive && toMinor !== null && toMinor > 0 ? <p class="ok">{t('add.rate', { rate: rateText(minor, toMinor) })}</p> : null}
+          {positive && toMinor !== null && toMinor > 0 ? <p class="ok">{t('add.rate', { rate: rateText(minor, toMinor, numberFormat.decimal) })}</p> : null}
         </>
       ) : mode !== 'debt' && currencies.length > 1 ? (
         <CurrencySelect value={cur} options={currencies} onChange={setCurrency} />
@@ -206,6 +242,7 @@ export function QuickAdd(p: ScreenCtx & { spaceId?: ID }) {
       </div>
 
       {status === 'saved' ? <p class="ok" role="status">{t('add.saved')}</p> : null}
+      {status === 'partial' ? <p class="error" role="alert">{t('add.partial')}</p> : null}
       {status === 'failed' ? <p class="error" role="alert">{t('add.saveFailed')}</p> : null}
       <div class="row">
         <button type="button" disabled={!valid || busy} onClick={() => void save()}>

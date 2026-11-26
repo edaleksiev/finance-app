@@ -44,6 +44,6 @@ export function plainAmount(v: Minor, decimal: ',' | '.'): string {
 }
 
 /** Exchange rate to/from with 4 decimals; both amounts are minor units of the same scale. */
-export function rateText(from: Minor, to: Minor): string {
-  return (to / from).toFixed(4);
+export function rateText(from: Minor, to: Minor, decimal: ',' | '.' = '.'): string {
+  return (to / from).toFixed(4).replace('.', decimal);
 }
