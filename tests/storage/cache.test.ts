@@ -165,11 +165,64 @@ describe('wipeDevice', () => {
     expect(await new IdbCache().keys()).toEqual([]);
   });
 
-  it('continues when a step fails', async () => {
+  it('all-success reports ok', async () => {
     saveDeviceSettings(trusted());
-    vi.spyOn(indexedDB, 'deleteDatabase').mockImplementation(() => {
-      throw new Error('x');
+    expect(await wipeDevice()).toEqual({ ok: true, failed: [] });
+  });
+
+  function fakeDelete(drive: (r: Record<string, any>) => void) {
+    vi.spyOn(indexedDB, 'deleteDatabase').mockImplementation((() => {
+      const r: Record<string, any> = {};
+      setTimeout(() => drive(r), 0);
+      return r;
+    }) as never);
+  }
+
+  it('failing idb step reports it but other steps still run', async () => {
+    saveDeviceSettings(trusted());
+    fakeDelete((r) => r.onerror?.());
+    const unregister = vi.fn(async () => true);
+    Object.defineProperty(navigator, 'serviceWorker', {
+      value: { getRegistrations: async () => [{ unregister }] },
+      configurable: true,
     });
+    const del = vi.fn(async () => true);
+    Object.defineProperty(globalThis, 'caches', {
+      value: { keys: async () => ['a'], delete: del },
+      configurable: true,
+    });
+    const res = await wipeDevice();
+    expect(res.ok).toBe(false);
+    expect(res.failed).toEqual(['indexedDB']);
+    expect(unregister).toHaveBeenCalledTimes(1);
+    expect(del).toHaveBeenCalledTimes(1);
+    expect(localStorage.getItem('app.device')).toBeNull();
+  });
+
+  it('blocked then success resolves ok', async () => {
+    fakeDelete((r) => {
+      r.onblocked?.();
+      setTimeout(() => r.onsuccess?.(), 5);
+    });
+    expect((await wipeDevice()).ok).toBe(true);
+  });
+
+  it('blocked forever fails after the timeout', async () => {
+    vi.useFakeTimers();
+    try {
+      fakeDelete((r) => r.onblocked?.());
+      const p = wipeDevice();
+      await vi.advanceTimersByTimeAsync(10_001);
+      const res = await p;
+      expect(res.ok).toBe(false);
+      expect(res.failed).toContain('indexedDB');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('reports a failing service worker step and continues', async () => {
+    saveDeviceSettings(trusted());
     Object.defineProperty(navigator, 'serviceWorker', {
       value: {
         getRegistrations: async () => {
@@ -178,7 +231,8 @@ describe('wipeDevice', () => {
       },
       configurable: true,
     });
-    await wipeDevice();
+    const res = await wipeDevice();
+    expect(res.failed).toEqual(['serviceWorker']);
     expect(localStorage.getItem('app.device')).toBeNull();
   });
 });

@@ -8,6 +8,7 @@ export interface LocalCache {
   clear(): Promise<void>;
 }
 
+export const CACHE_DB_NAME = 'app-cache';
 const STORE = 'kv';
 
 export class MemoryCache implements LocalCache {
@@ -31,7 +32,7 @@ export class MemoryCache implements LocalCache {
 
 export class IdbCache implements LocalCache {
   private db: Promise<IDBDatabase> | null = null;
-  constructor(private dbName = 'app-cache') {}
+  constructor(private dbName = CACHE_DB_NAME) {}
 
   private open(): Promise<IDBDatabase> {
     if (!this.db) {

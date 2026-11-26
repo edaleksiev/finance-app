@@ -1,5 +1,6 @@
 import { DEFAULT_FORMAT, type NumberFormat } from '../core/money';
 import { newId } from '../core/ids';
+import { CACHE_DB_NAME } from './cache';
 
 export type DeviceMode = 'trusted' | 'ephemeral';
 export interface DeviceSettings {
@@ -10,7 +11,7 @@ export interface DeviceSettings {
 }
 
 const KEY = 'app.device';
-const DB_NAME = 'app-cache';
+const WIPE_TIMEOUT_MS = 10_000;
 
 function valid(s: unknown): s is DeviceSettings {
   if (!s || typeof s !== 'object') return false;
@@ -55,28 +56,58 @@ export function ephemeralSettings(lang: 'en' | 'tr'): DeviceSettings {
   return { mode: 'ephemeral', lang, deviceId: newId(), numberFormat: { ...DEFAULT_FORMAT } };
 }
 
-export async function wipeDevice(): Promise<void> {
-  const steps: Array<() => Promise<unknown>> = [
-    () =>
-      new Promise<void>((resolve) => {
-        const req = indexedDB.deleteDatabase(DB_NAME);
-        req.onsuccess = () => resolve();
-        req.onerror = () => resolve();
-        req.onblocked = () => resolve();
-      }),
-    async () => localStorage.removeItem(KEY),
-    async () => {
-      if (typeof navigator !== 'undefined' && navigator.serviceWorker) {
-        const regs = await navigator.serviceWorker.getRegistrations();
-        await Promise.all(regs.map((r) => r.unregister()));
-      }
-    },
-    async () => {
-      if (typeof caches !== 'undefined') {
-        const names = await caches.keys();
-        await Promise.all(names.map((n) => caches.delete(n)));
-      }
-    },
+export type WipeStep = 'indexedDB' | 'localStorage' | 'serviceWorker' | 'caches';
+export interface WipeResult {
+  ok: boolean;
+  failed: WipeStep[];
+}
+
+function deleteIdb(): Promise<void> {
+  return new Promise<void>((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error('blocked')), WIPE_TIMEOUT_MS);
+    try {
+      const req = indexedDB.deleteDatabase(CACHE_DB_NAME);
+      req.onsuccess = () => {
+        clearTimeout(timer);
+        resolve();
+      };
+      req.onerror = () => {
+        clearTimeout(timer);
+        reject(new Error('idb-delete-failed'));
+      };
+      // onblocked: keep waiting until success or timeout
+    } catch (e) {
+      clearTimeout(timer);
+      reject(e);
+    }
+  });
+}
+
+/** Runs every step; reports which ones failed (never claims success falsely). */
+export async function wipeDevice(): Promise<WipeResult> {
+  const steps: Array<[WipeStep, () => Promise<unknown>]> = [
+    ['indexedDB', deleteIdb],
+    ['localStorage', async () => localStorage.removeItem(KEY)],
+    [
+      'serviceWorker',
+      async () => {
+        if (typeof navigator !== 'undefined' && navigator.serviceWorker) {
+          const regs = await navigator.serviceWorker.getRegistrations();
+          await Promise.all(regs.map((r) => r.unregister()));
+        }
+      },
+    ],
+    [
+      'caches',
+      async () => {
+        if (typeof caches !== 'undefined') {
+          const names = await caches.keys();
+          await Promise.all(names.map((n) => caches.delete(n)));
+        }
+      },
+    ],
   ];
-  await Promise.all(steps.map((s) => s().catch(() => undefined)));
+  const results = await Promise.allSettled(steps.map(([, f]) => f()));
+  const failed = steps.filter((_, i) => results[i].status === 'rejected').map(([n]) => n);
+  return { ok: failed.length === 0, failed };
 }
