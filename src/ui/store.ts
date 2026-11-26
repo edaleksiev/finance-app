@@ -17,6 +17,7 @@ import { syncGrants, updateToken, type GrantResult, type Session } from '../vaul
 import { errorKey } from './errors';
 import { clearPin, enablePin } from './pin';
 import { getRemoteFactory } from './remoteFactory';
+import { RemoteError } from '../storage/remote';
 import { go } from './router';
 
 export interface AppState {
@@ -187,14 +188,29 @@ export async function rememberLoginCode(loginCode: string): Promise<void> {
   }
 }
 
-/** Admin: stores a new access token, rebuilds the session's remote with it and restarts the engine. Returns the new login code. */
+/**
+ * Admin: checks the new token against the repository first (reachable and private), then stores it and
+ * restarts the engine on a remote built with it. On any failure the old remote and token are kept.
+ * Returns the new login code.
+ */
 export async function replaceToken(token: string): Promise<string> {
   const session = state.session;
   if (!session) throw new Error('locked');
-  const loginCode = await updateToken(session, token);
   const { owner, repo } = session.keyFile;
-  state.engine?.stop();
-  session.remote = getRemoteFactory()(owner, repo, session.keyFile.token);
+  const next = getRemoteFactory()(owner, repo, token);
+  const info = await next.info();
+  if (info.isPrivate !== true) throw new RemoteError('public-repo');
+  await state.engine?.stopAndWait();
+  const old = session.remote;
+  session.remote = next; // the key file is written with the new token's remote
+  let loginCode: string;
+  try {
+    loginCode = await updateToken(session, token);
+  } catch (e) {
+    session.remote = old;
+    await startSession(session);
+    throw e;
+  }
   await rememberLoginCode(loginCode);
   await startSession(session);
   return loginCode;
@@ -213,7 +229,7 @@ export function changeNumberFormat(numberFormat: NumberFormat): void {
 export async function switchDeviceMode(mode: DeviceMode): Promise<WipeResult> {
   const session = state.session;
   let r: WipeResult = { ok: true, failed: [] };
-  state.engine?.stop();
+  await state.engine?.stopAndWait();
   if (mode === 'ephemeral') {
     r = await wipeDevice();
     devCache = null;
@@ -228,7 +244,7 @@ export async function switchDeviceMode(mode: DeviceMode): Promise<WipeResult> {
 
 /** Wipes everything stored on this device; on success the app locks. On failure the caller shows the failed steps. */
 export async function wipeThisDevice(): Promise<WipeResult> {
-  state.engine?.stop();
+  await state.engine?.stopAndWait();
   const r = await forgetDevice();
   if (r.ok) lock();
   return r;

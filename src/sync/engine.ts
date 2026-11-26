@@ -210,6 +210,18 @@ export class SyncEngine {
     this.timer = null;
   }
 
+  /** Stops the interval and waits until no sync round is running or queued. */
+  async stopAndWait(): Promise<void> {
+    this.stop();
+    while (this.queued || this.running) {
+      try {
+        await (this.queued ?? this.running);
+      } catch {
+        /* runNow never rejects; guard anyway */
+      }
+    }
+  }
+
   // ---------- internals ----------
 
   private runNow(): Promise<SyncStatus> {

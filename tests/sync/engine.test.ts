@@ -489,4 +489,28 @@ describe('SyncEngine', () => {
     await vi.waitFor(() => expect(A.status().state).toBe('idle'));
     expect(A.status().pending).toBe(0);
   });
+
+  it('stopAndWait clears the interval and waits for a running sync', async () => {
+    const inner = new MemoryRemote();
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    const slow: RemoteStore = {
+      list: async () => { await gate; return inner.list(); },
+      read: (p) => inner.read(p),
+      write: (p, t, s) => inner.write(p, t, s),
+      remove: (p, s) => inner.remove(p, s),
+      info: () => inner.info(),
+    };
+    const k = await generateKey();
+    const A = engine(slow, ring({ [S1]: k }), 'DA', clock());
+    A.start(1000);
+    let done = false;
+    const w = A.stopAndWait().then(() => { done = true; });
+    await new Promise((r) => setTimeout(r, 20));
+    expect(done).toBe(false);
+    release();
+    await w;
+    expect(done).toBe(true);
+    expect(A.status().state).toBe('idle');
+  });
 });

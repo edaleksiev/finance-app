@@ -1,6 +1,8 @@
 import { todayISO } from '../core/period';
 
 /** Starts a file download of `blob` (object URL + temporary link) and revokes the URL afterwards. */
+export const REVOKE_DELAY_MS = 10_000;
+
 export function downloadBlob(blob: Blob, filename: string): void {
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
@@ -11,7 +13,7 @@ export function downloadBlob(blob: Blob, filename: string): void {
   document.body.appendChild(a);
   a.click();
   a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 0);
+  setTimeout(() => URL.revokeObjectURL(url), REVOKE_DELAY_MS);
 }
 
 export const backupName = (kind: 'readable' | 'encrypted' | 'excel', date = todayISO()): string =>

@@ -5,6 +5,7 @@ import { exportEncrypted, exportReadable } from '../../backup/backup';
 import { exportExcel } from '../../export/excel';
 import type { ID, SpaceState } from '../../domain/types';
 import { t, type MsgKey } from '../../i18n';
+import { DecryptError } from '../../crypto/aead';
 import { changePassword, unlock } from '../../vault/vault';
 import { backupName, downloadBlob } from '../download';
 import { BackupReminder, markBackupDone } from '../components/BackupReminder';
@@ -53,6 +54,8 @@ export function Settings() {
 
   const [expiry, setExpiry] = useState<number | null>(null);
   const [pinOn, setPinOn] = useState(false);
+  const [hasLogin, setHasLogin] = useState(false);
+  const [unsynced, setUnsynced] = useState<{ n: number; run: () => Promise<void> } | null>(null);
   const [pinForm, setPinForm] = useState(false);
   const [pin, setPin] = useState('');
   const [pinPw, setPinPw] = useState('');
@@ -96,8 +99,12 @@ export function Settings() {
 
   useEffect(() => {
     const dc = trusted ? app.deviceCache() : null;
-    if (!dc) return setPinOn(false);
+    if (!dc) {
+      setHasLogin(false);
+      return setPinOn(false);
+    }
     hasPin(dc).then(setPinOn, () => setPinOn(false));
+    dc.get<string>('login').then((c) => setHasLogin(!!c), () => setHasLogin(false));
   }, [trusted, session]);
 
   if (!session || !engine) return null;
@@ -167,11 +174,23 @@ export function Settings() {
     if (!dc) return;
     const r = await pinTask.run(async () => {
       const stored = await dc.get<string>('login');
-      if (!stored) throw new Error('no-stored-login');
-      await unlock(stored, pinPw, getRemoteFactory()); // proves the password
+      if (!stored) {
+        setPinMsg('settings.pinNeedsCode');
+        return false;
+      }
+      try {
+        await unlock(stored, pinPw, getRemoteFactory()); // proves the password
+      } catch (e) {
+        if (e instanceof DecryptError) {
+          setPinMsg('settings.pinWrongPassword');
+          return false;
+        }
+        throw e;
+      }
       await enablePin(dc, pin, pinPw);
-    }, 'password');
-    if (r.ok) {
+      return true;
+    });
+    if (r.ok && r.value) {
       setPinOn(true);
       setPinForm(false);
     }
@@ -186,14 +205,24 @@ export function Settings() {
     if (r.ok) setPinOn(false);
   }
 
+  /** Pushes pending changes first; unsynced changes need an explicit "discard" before `run` goes on. */
+  async function guarded(run: () => Promise<void>) {
+    setUnsynced(null);
+    const st = await engine!.syncOnce();
+    if (st.pending > 0) return setUnsynced({ n: st.pending, run });
+    await run();
+  }
+
   async function updateTokenNow() {
     if (!token.trim()) return tokenTask.setErr('err.required');
-    const r = await tokenTask.run(() => app.replaceToken(token.trim()));
-    if (r.ok) {
-      setTokenCode(r.value);
-      setToken('');
-      setPinOn(false);
-    }
+    await guarded(async () => {
+      const r = await tokenTask.run(() => app.replaceToken(token.trim()));
+      if (r.ok) {
+        setTokenCode(r.value);
+        setToken('');
+        setPinOn(false);
+      }
+    });
   }
 
   async function backup(kind: 'readable' | 'encrypted' | 'excel') {
@@ -214,15 +243,19 @@ export function Settings() {
 
   async function switchMode(to: 'trusted' | 'ephemeral') {
     setModeFailed(null);
-    const r = await modeTask.run(() => app.switchDeviceMode(to));
-    setConfirm('');
-    if (r.ok && !r.value.ok) setModeFailed(r.value.failed);
+    await guarded(async () => {
+      const r = await modeTask.run(() => app.switchDeviceMode(to));
+      setConfirm('');
+      if (r.ok && !r.value.ok) setModeFailed(r.value.failed);
+    });
   }
 
   async function wipe() {
-    const r = await wipeTask.run(() => app.wipeThisDevice());
-    setConfirm('');
-    if (r.ok && !r.value.ok) setWipeFailed(r.value.failed);
+    await guarded(async () => {
+      const r = await wipeTask.run(() => app.wipeThisDevice());
+      setConfirm('');
+      if (r.ok && !r.value.ok) setWipeFailed(r.value.failed);
+    });
   }
 
   return (
@@ -234,6 +267,15 @@ export function Settings() {
         <p class="error" role="alert">
           {days <= 0 ? t('settings.tokenExpired') : t('settings.tokenExpires', { n: days, date: new Date(expiry!).toISOString().slice(0, 10) })}
         </p>
+      ) : null}
+      {unsynced ? (
+        <div class="note" role="alertdialog" aria-label={t('settings.unsynced', { n: unsynced.n })}>
+          <p>{t('settings.unsynced', { n: unsynced.n })}</p>
+          <div class="row">
+            <button type="button" onClick={() => void guarded(unsynced.run)}>{t('settings.tryAgain')}</button>
+            <button type="button" class="secondary" onClick={() => { const r = unsynced.run; setUnsynced(null); void r(); }}>{t('settings.discard')}</button>
+          </div>
+        </div>
       ) : null}
       <BackupReminder />
 
@@ -316,6 +358,8 @@ export function Settings() {
           {pinMsg ? <p class="error" role="alert">{t(pinMsg)}</p> : null}
           {pinOn ? (
             <button type="button" class="secondary" disabled={pinTask.busy} onClick={() => void turnPinOff()}>{t('settings.pinTurnOff')}</button>
+          ) : !hasLogin ? (
+            <p class="note">{t('settings.pinNeedsCode')}</p>
           ) : pinForm ? (
             <form onSubmit={(e) => { e.preventDefault(); void turnPinOn(); }}>
               <Field label={t('lock.pin')} type="password" inputMode="numeric" autoComplete="off" value={pin} onInput={setPin} hint={t('lock.pinOptional')} />

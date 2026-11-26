@@ -7,6 +7,7 @@ import { App } from '../../src/ui/App';
 import { chooseMode, deviceCache, getState, resetStoreForTests, startSession } from '../../src/ui/store';
 import { setRemoteFactoryForTests } from '../../src/ui/remoteFactory';
 import { LAST_BACKUP_KEY } from '../../src/ui/components/BackupReminder';
+import { RemoteError } from '../../src/storage/remote';
 import { MemoryRemote } from '../../src/storage/memoryRemote';
 import { PBKDF2_ITERATIONS } from '../../src/crypto/kdf';
 import { acceptInvite, createInvite, createVault, setKdfIterationsForTests, type Session } from '../../src/vault/vault';
@@ -142,7 +143,7 @@ describe('settings', () => {
     });
     await open(admin, '#/settings');
     fireEvent.click(await screen.findByRole('button', { name: 'Download readable backup (JSON)' }));
-    await waitFor(() => expect(revoke).toHaveBeenCalledWith('blob:x'));
+    await waitFor(() => expect(created).toHaveLength(1));
     expect(names[0]).toMatch(/^finance-backup-\d{4}-\d{2}-\d{2}\.json$/);
     expect(JSON.parse(await created[0].text()).spaces).toBeDefined();
     expect(await deviceCache()!.get(LAST_BACKUP_KEY)).toMatch(/^\d{4}-\d{2}-\d{2}$/);
@@ -205,5 +206,87 @@ describe('settings', () => {
     fill('Repeat password', 'another long password');
     fireEvent.click(screen.getByRole('button', { name: 'Change password' }));
     expect(await screen.findByText(/login code changed as well/)).toBeTruthy();
+  });
+
+  it('update token: an expired old token does not matter; the new remote is checked first', async () => {
+    const dead = new MemoryRemote();
+    for (const m of ['list', 'read', 'write', 'remove', 'info'] as const) {
+      vi.spyOn(dead, m).mockRejectedValue(new RemoteError('auth'));
+    }
+    const factory = vi.fn((_o: string, _r: string, tok: string) => (tok === 'tok-1' ? dead : remote));
+    setRemoteFactoryForTests(factory);
+    await open(admin, '#/settings');
+    admin.remote = dead; // the old token no longer works
+    fill('New access token', 'tok-2');
+    fireEvent.click(screen.getByRole('button', { name: 'Update token' }));
+    expect(await screen.findByText(/need a new invite to keep syncing/)).toBeTruthy();
+    expect(admin.remote).toBe(remote);
+    expect(admin.keyFile.token).toBe('tok-2');
+  });
+
+  it('update token: a rejected new token changes nothing and shows the specific error', async () => {
+    const bad = new MemoryRemote();
+    vi.spyOn(bad, 'info').mockRejectedValue(new RemoteError('auth'));
+    setRemoteFactoryForTests((_o, _r, tok) => (tok === 'tok-bad' ? bad : remote));
+    await open(admin, '#/settings');
+    const before = admin.remote;
+    fill('New access token', 'tok-bad');
+    fireEvent.click(screen.getByRole('button', { name: 'Update token' }));
+    expect(await screen.findByText('The access token was rejected or has expired')).toBeTruthy();
+    expect(admin.keyFile.token).toBe('tok-1');
+    expect(admin.remote).toBe(before);
+    expect(screen.queryByText(/need a new invite/)).toBeNull();
+  });
+
+  it('update token: a failing key-file write restores the old remote', async () => {
+    const next = new MemoryRemote();
+    vi.spyOn(next, 'info').mockResolvedValue({ isPrivate: true });
+    vi.spyOn(next, 'read').mockRejectedValue(new RemoteError('offline'));
+    setRemoteFactoryForTests((_o, _r, tok) => (tok === 'tok-2' ? next : remote));
+    await open(admin, '#/settings');
+    const before = admin.remote;
+    fill('New access token', 'tok-2');
+    fireEvent.click(screen.getByRole('button', { name: 'Update token' }));
+    expect(await screen.findByText('You are offline')).toBeTruthy();
+    expect(admin.remote).toBe(before);
+    expect(admin.keyFile.token).toBe('tok-1');
+    expect(getState().engine).toBeDefined();
+  });
+
+  it('unsynced changes block a wipe until "Discard and continue"', async () => {
+    await open(admin, '#/settings');
+    const spaceId = admin.keyring.spaceIds().find((i) => i !== admin.keyFile.adminSpaceId)!;
+    await getState().engine!.record(spaceId, { op: 'put', type: 'category', key: 'c1', data: { name: 'X', icon: 'X', color: '#000000' } });
+    const w = vi.spyOn(remote, 'write').mockRejectedValue(new RemoteError('offline'));
+    fireEvent.click(await screen.findByRole('button', { name: 'Wipe this device' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Yes, wipe this device' }));
+    expect(await screen.findByText(/1 changes are not synced yet/)).toBeTruthy();
+    expect(getState().session).toBeDefined();
+    // Try again after the connection is back: syncs, then wipes
+    w.mockRestore();
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    await waitFor(() => expect(getState().session).toBeUndefined());
+  });
+
+  it('discard and continue proceeds with the wipe despite unsynced changes', async () => {
+    await open(admin, '#/settings');
+    const spaceId = admin.keyring.spaceIds().find((i) => i !== admin.keyFile.adminSpaceId)!;
+    await getState().engine!.record(spaceId, { op: 'put', type: 'category', key: 'c1', data: { name: 'X', icon: 'X', color: '#000000' } });
+    vi.spyOn(remote, 'write').mockRejectedValue(new RemoteError('offline'));
+    fireEvent.click(await screen.findByRole('button', { name: 'Wipe this device' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Yes, wipe this device' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Discard and continue' }));
+    await waitFor(() => expect(getState().session).toBeUndefined());
+  });
+
+  it('PIN can only be turned on when a login code is remembered', async () => {
+    await open(admin, '#/settings');
+    await screen.findByText('No PIN is set.');
+    expect(screen.queryByRole('button', { name: 'Turn on PIN' })).toBeNull();
+    expect(screen.getByText(/Remember the login code on this device first/)).toBeTruthy();
+    await deviceCache()!.set('login', 'x');
+    cleanup();
+    render(<App />);
+    expect(await screen.findByRole('button', { name: 'Turn on PIN' })).toBeTruthy();
   });
 });

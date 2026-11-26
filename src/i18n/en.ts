@@ -390,4 +390,7 @@ export const en = {
   'people.noUsers': 'No users yet.',
   'err.invalidBackup': 'This file is not a valid backup',
   'err.spaceNotEmpty': 'The target space already has data',
+  'settings.unsynced': '{n} changes are not synced yet.',
+  'settings.tryAgain': 'Try again',
+  'settings.discard': 'Discard and continue',
 } as const;

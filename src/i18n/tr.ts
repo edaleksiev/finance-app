@@ -392,4 +392,7 @@ export const tr: Record<keyof typeof en, string> = {
   'people.noUsers': 'Henüz kullanıcı yok.',
   'err.invalidBackup': 'Bu dosya geçerli bir yedek değil',
   'err.spaceNotEmpty': 'Hedef alanda zaten veri var',
+  'settings.unsynced': '{n} değişiklik henüz eşitlenmedi.',
+  'settings.tryAgain': 'Tekrar dene',
+  'settings.discard': 'Vazgeç ve devam et',
 };
