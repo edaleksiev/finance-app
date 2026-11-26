@@ -39,6 +39,12 @@ export interface KeyFile {
    * (e.g. a new space) can also be written to `keys/<adminId>.recovery.enc`.
    */
   recovery?: string;
+  /**
+   * Member only: b64url mac key of the accepted invite. Grants must carry
+   * HMAC-SHA256(grantMac, 'grant|' + userId + '|' + spaceId + '|' + key); others are ignored, because every
+   * token holder can write a grant sealed to this user's public key.
+   */
+  grantMac?: string;
 }
 
 export interface Session {
@@ -177,7 +183,8 @@ async function validKeyFile(v: unknown, userId: ID): Promise<KeyFile> {
     typeof v.repo === 'string' &&
     isObj(v.priv) &&
     (v.adminSpaceId === undefined || typeof v.adminSpaceId === 'string') &&
-    (v.recovery === undefined || typeof v.recovery === 'string');
+    (v.recovery === undefined || typeof v.recovery === 'string') &&
+    (v.grantMac === undefined || typeof v.grantMac === 'string');
   if (!ok) throw new DecryptError('bad key file');
   const spaces = await validSpaces(v.spaces);
   if (v.role === 'admin' && (typeof v.adminSpaceId !== 'string' || !has(spaces, v.adminSpaceId))) {
@@ -195,6 +202,7 @@ async function validKeyFile(v: unknown, userId: ID): Promise<KeyFile> {
   };
   if (v.adminSpaceId !== undefined) kf.adminSpaceId = v.adminSpaceId as string;
   if (v.recovery !== undefined) kf.recovery = v.recovery as string;
+  if (v.grantMac !== undefined) kf.grantMac = v.grantMac as string;
   return kf;
 }
 
@@ -345,7 +353,9 @@ async function mergeGrants(s: Session): Promise<void> {
       const r = await s.remote.read(f.path);
       if (!r) continue;
       const g = await openFrom<unknown>(s.keyFile.priv, JSON.parse(r.text), f.path);
-      if (!isObj(g) || g.spaceId !== spaceId || typeof g.key !== 'string') continue;
+      if (!isObj(g) || g.spaceId !== spaceId || typeof g.key !== 'string' || typeof g.mac !== 'string') continue;
+      // only grants signed with the mac key of this user's accepted invite (i.e. by the admin) are adopted
+      if (!s.keyFile.grantMac || !(await verifyGrantMac(s.keyFile.grantMac, s.userId, spaceId, g.key, g.mac))) continue;
       const k = await importKey(g.key);
       if (!has(s.keyFile.spaces, spaceId)) {
         s.keyFile.spaces[spaceId] = g.key;
@@ -440,6 +450,22 @@ async function verifyPubMac(macKey: string, userId: ID, canon: string, mac: stri
   }
 }
 
+const grantMsg = (userId: ID, spaceId: ID, key: string) => 'grant|' + userId + '|' + spaceId + '|' + key;
+
+async function grantMacOf(macKey: string, userId: ID, spaceId: ID, key: string): Promise<string> {
+  const k = await hmacKey(macKey, 'sign');
+  return toB64url(new Uint8Array(await subtle().sign('HMAC', k, utf8(grantMsg(userId, spaceId, key)))));
+}
+
+async function verifyGrantMac(macKey: string, userId: ID, spaceId: ID, key: string, mac: string): Promise<boolean> {
+  try {
+    const k = await hmacKey(macKey, 'verify');
+    return await subtle().verify('HMAC', k, fromB64url(mac) as BufferSource, utf8(grantMsg(userId, spaceId, key)));
+  } catch {
+    return false;
+  }
+}
+
 function latestInvite(st: SpaceState, userId: ID): InviteRec | undefined {
   let best: InviteRec | undefined;
   for (const inv of Object.values(st.invite)) {
@@ -497,9 +523,17 @@ async function grantMissing(s: Session, eng: SyncEngine, userIds: ID[]): Promise
       out[chk.reason === 'mismatch' ? 'mismatched' : 'pending'].push(u);
       continue;
     }
+    // grants are signed with the mac key of the invite the member accepted (also the one its public key verified with)
+    const macKey = latestInvite(st, u)?.macKey;
+    if (typeof macKey !== 'string') {
+      out.pending.push(u);
+      continue;
+    }
     for (const id of missing) {
       const path = grantPath(u, id);
-      const sealed = JSON.stringify(await sealTo(chk.pub, { spaceId: id, key: s.keyFile.spaces[id] }, path));
+      const key = s.keyFile.spaces[id];
+      const mac = await grantMacOf(macKey, u, id, key);
+      const sealed = JSON.stringify(await sealTo(chk.pub, { spaceId: id, key, mac }, path));
       const cur = await s.remote.read(path);
       await s.remote.write(path, sealed, cur?.sha);
       done.add(id);
@@ -872,6 +906,7 @@ export async function acceptInvite(
     repo: c.r,
     priv: kp.privateJwk,
     spaces: p.spaces,
+    grantMac: p.macKey,
   };
   const session = await makeSession(remote, keyFile, passwordKey, { salt: saltB64, iter });
   // key file first (a reset overwrites the old one), then the public key others seal grants to

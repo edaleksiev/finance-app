@@ -2,7 +2,8 @@ import { describe, it, expect, beforeAll, afterAll, afterEach, vi } from 'vitest
 import { MemoryRemote } from '../../src/storage/memoryRemote';
 import { MemoryCache } from '../../src/storage/cache';
 import { RemoteError, type RemoteStore } from '../../src/storage/remote';
-import { DecryptError, open } from '../../src/crypto/aead';
+import { DecryptError, exportKey, generateKey, open } from '../../src/crypto/aead';
+import { sealTo } from '../../src/crypto/ecdh';
 import { PBKDF2_ITERATIONS } from '../../src/crypto/kdf';
 import { fromB64url } from '../../src/core/b64';
 import { SyncEngine } from '../../src/sync/engine';
@@ -608,5 +609,56 @@ describe('review fixes', () => {
     await expect(acceptInvite(r1.code, r1.secret, 'pw 1', factory(f.remote))).rejects.toThrow('invite-used');
     const acc = await acceptInvite(r2.code, r2.secret, 'pw 2', factory(f.remote));
     expect(acc.session.userId).toBe(f.inv.userId);
+  });
+});
+
+describe('signed grants', () => {
+  async function forge(f: Awaited<ReturnType<typeof family>>, victim: string, spaceId: string, extra: Record<string, unknown> = {}) {
+    const pub = JSON.parse((await f.remote.read('meta.json'))!.text).users[victim].pub;
+    const key = await exportKey(await generateKey());
+    const path = `grants/${victim}/${spaceId}.enc`;
+    await f.remote.write(path, JSON.stringify(await sealTo(pub, { spaceId, key, ...extra }, path)));
+    return { path, key };
+  }
+
+  it('a grant planted by a token holder (no or wrong mac) is ignored and left in place', async () => {
+    const f = await family();
+    // fake space, no mac
+    const a = await forge(f, f.inv.userId, 'FAKESPACE1');
+    // fake space, mac made with a key the member does not hold
+    const b = await forge(f, f.inv.userId, 'FAKESPACE2', { mac: 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA' });
+    const m = await unlock(f.memberCode, MEMBER_PW, factory(f.remote));
+    expect(m.keyring.key('FAKESPACE1')).toBeUndefined();
+    expect(m.keyring.key('FAKESPACE2')).toBeUndefined();
+    expect(await f.remote.read(a.path)).not.toBeNull();
+    expect(await f.remote.read(b.path)).not.toBeNull();
+    // a key adopted for a space the admin created but has not granted yet is refused too
+    const r = await createSpace(f.admin, SPACE('Space 10', []));
+    const c = await forge(f, f.inv.userId, r.spaceId);
+    const m2 = await unlock(f.memberCode, MEMBER_PW, factory(f.remote));
+    expect(m2.keyring.key(r.spaceId)).toBeUndefined();
+    expect(await f.remote.read(c.path)).not.toBeNull();
+  });
+
+  it('a real grant from the admin carries a mac that verifies', async () => {
+    const f = await family();
+    expect(typeof f.member.keyFile.grantMac).toBe('string');
+    const r = await createSpace(f.admin, SPACE('Space 11', [f.inv.userId]));
+    const m = await unlock(f.memberCode, MEMBER_PW, factory(f.remote));
+    expect(m.keyring.key(r.spaceId)).toBeTruthy();
+    expect(await f.remote.read(`grants/${f.inv.userId}/${r.spaceId}.enc`)).toBeNull();
+  });
+
+  it('after a reset invite the key file holds the new mac key and new grants verify', async () => {
+    const f = await family();
+    const old = f.member.keyFile.grantMac;
+    const reset = await createInvite(f.admin, { userId: f.inv.userId, displayName: 'User B' });
+    const acc = await acceptInvite(reset.code, reset.secret, 'member password 3', factory(f.remote));
+    expect(typeof acc.session.keyFile.grantMac).toBe('string');
+    expect(acc.session.keyFile.grantMac).not.toBe(old);
+    const r = await createSpace(f.admin, SPACE('Space 12', [f.inv.userId]));
+    const m = await unlock(acc.loginCode, 'member password 3', factory(f.remote));
+    expect(m.keyring.key(r.spaceId)).toBeTruthy();
+    expect(m.keyFile.grantMac).toBe(acc.session.keyFile.grantMac);
   });
 });
