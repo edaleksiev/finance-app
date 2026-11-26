@@ -46,4 +46,26 @@ describe('fx', () => {
     expect(r.shortfall).toBe(0);
     expect(r.surplus).toBe(10000 - 1000);
   });
+  it('caps last installment against the running remainder', () => {
+    const s = base();
+    s.debt = { c: { id: 'c', name: 'C', currency: 'TRY', total: 1150, installment: 100, count: 12, firstDue: '2025-12-10', dueDay: 10 } };
+    const r = run(s, 0, 1);
+    expect(r.due).toHaveLength(12);
+    expect(r.due[11].amount).toBe(50);
+    expect(r.due.reduce((a, d) => a + d.amount, 0)).toBe(1150);
+    expect(r.shortfall).toBe(1150);
+    s.debt.c.total = 1250;
+    expect(run(s, 0, 1).due[11].amount).toBe(150);
+  });
+  it('3 paid leaves 9 entries summing to remaining', () => {
+    const s = base();
+    s.debt = { c: { id: 'c', name: 'C', currency: 'TRY', total: 1150, installment: 100, count: 12, firstDue: '2025-12-10', dueDay: 10 } };
+    for (let i = 0; i < 3; i++) s.tx['p' + i] = { id: 'p' + i, kind: 'expense', date: ['2025-12-10', '2026-01-10', '2026-02-10'][i], amount: 100, currency: 'TRY', enteredBy: 'u', debtId: 'c' };
+    const r = run(s, 0, 1);
+    expect(r.due).toHaveLength(9);
+    expect(r.due.reduce((a, d) => a + d.amount, 0)).toBe(850);
+  });
+  it('float-error rounding: 1.005 x 100 -> 101', () => {
+    expect(run(base(), 100, 1.005).converted).toBe(101);
+  });
 });

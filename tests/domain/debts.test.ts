@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { backfillPayments, debtProgress, scheduleDates } from '../../src/domain/debts';
+import { backfillPayments, debtProgress, scheduleDates, unpaidSchedule } from '../../src/domain/debts';
 import type { Debt, SpaceState, Tx } from '../../src/domain/types';
 
 const debt: Debt = { id: 'd1', name: 'Loan', currency: 'EUR', total: 1200, installment: 100, count: 12, firstDue: '2026-01-05', dueDay: 5 };
@@ -46,5 +46,31 @@ describe('debts', () => {
     s.tx.x = pay('x', '2026-01-05', 100, { currency: 'TRY' });
     expect(debtProgress(s, 'd1', '2026-01-06').paidAmount).toBe(0);
     expect(() => debtProgress(s, 'nope', '2026-01-06')).toThrow('unknown debt');
+  });
+  describe('unpaidSchedule', () => {
+    it('caps last entry when total < count x installment', () => {
+      const s = empty();
+      s.debt.d1 = { ...debt, total: 1150 };
+      const u = unpaidSchedule(s, 'd1', '2026-01-01');
+      expect(u).toHaveLength(12);
+      expect(u[11].amount).toBe(50);
+      expect(u.reduce((a, x) => a + x.amount, 0)).toBe(1150);
+    });
+    it('last entry absorbs extra when total > count x installment', () => {
+      const s = empty();
+      s.debt.d1 = { ...debt, total: 1250 };
+      const u = unpaidSchedule(s, 'd1', '2026-01-01');
+      expect(u[11].amount).toBe(150);
+      expect(u.reduce((a, x) => a + x.amount, 0)).toBe(1250);
+    });
+    it('with 3 paid: 9 entries summing to remaining', () => {
+      const s = empty();
+      s.debt.d1 = { ...debt, total: 1150 };
+      for (let i = 0; i < 3; i++) s.tx['p' + i] = pay('p' + i, scheduleDates(debt)[i]);
+      const u = unpaidSchedule(s, 'd1', '2026-04-01');
+      expect(u).toHaveLength(9);
+      expect(u[0].date).toBe('2026-04-05');
+      expect(u.reduce((a, x) => a + x.amount, 0)).toBe(debtProgress(s, 'd1', '2026-04-01').remainingAmount);
+    });
   });
 });

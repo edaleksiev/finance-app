@@ -72,3 +72,19 @@ export function backfillPayments(debt: Debt, n: number, enteredBy: ID): Omit<Tx,
     debtId: debt.id,
   }));
 }
+
+/** Unpaid schedule entries; amounts sum to remainingAmount (last entry absorbs any difference). */
+export function unpaidSchedule(s: SpaceState, debtId: ID, today: string): { date: string; amount: Minor }[] {
+  const debt = s.debt[debtId];
+  if (!debt) throw new Error('unknown debt');
+  const prog = debtProgress(s, debtId, today);
+  const dates = scheduleDates(debt);
+  const out: { date: string; amount: Minor }[] = [];
+  let left = prog.remainingAmount;
+  for (let i = prog.paidCount; i < dates.length; i++) {
+    const amount = i === dates.length - 1 ? left : Math.max(0, Math.min(debt.installment, left));
+    left -= amount;
+    if (amount > 0) out.push({ date: dates[i], amount });
+  }
+  return out;
+}

@@ -1,7 +1,7 @@
 import type { Currency, Minor } from '../core/money';
 import type { Period } from '../core/period';
 import { balances } from './balances';
-import { debtProgress, scheduleDates } from './debts';
+import { unpaidSchedule } from './debts';
 import type { ID, SpaceState } from './types';
 
 function pairExchanges(s: SpaceState, p: Period, from: Currency, to: Currency) {
@@ -38,12 +38,9 @@ export function sendCalculator(s: SpaceState, input: SendInput): {
   const items: Omit<DueItem, 'covered'>[] = [];
   for (const debt of Object.values(s.debt)) {
     if (debt.closed || debt.currency !== to) continue;
-    const prog = debtProgress(s, debt.id, today);
-    const dates = scheduleDates(debt);
-    for (let i = prog.paidCount; i < dates.length; i++) {
-      if (dates[i] > period.end) break;
-      const amount = i === debt.count - 1 ? Math.min(debt.installment, prog.remainingAmount) : debt.installment;
-      items.push({ debtId: debt.id, name: debt.name, dueDate: dates[i], amount });
+    for (const u of unpaidSchedule(s, debt.id, today)) {
+      if (u.date > period.end) break;
+      items.push({ debtId: debt.id, name: debt.name, dueDate: u.date, amount: u.amount });
     }
   }
   items.sort((a, b) => (a.dueDate < b.dueDate ? -1 : a.dueDate > b.dueDate ? 1 : a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
