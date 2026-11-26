@@ -458,4 +458,5 @@ export const en = {
   'import.progress': 'Recording {done} of {total}…',
   'import.done': 'Done: {recorded} recorded, {existing} already present.',
   'import.partial': 'Stopped after recording {recorded} of {total}. Run the import again to continue; nothing is duplicated.',
+  'import.currencyMismatch': 'The other space uses a different currency, so no two-leg transfer is made: only this space records an income or expense with a note.',
 } as const;

@@ -90,8 +90,12 @@ const isoLocal = (d: Date) => `${pad(d.getFullYear(), 4)}-${pad(d.getMonth() + 1
 
 /** A header cell as 'YYYY-MM-DD': a Date (local calendar day) or such a string; otherwise null. */
 export function headerDate(c: Cell | undefined): string | null {
-  // the reader can land a hair before midnight (serial rounding): round to the nearest minute first
-  if (c instanceof Date) return Number.isNaN(c.getTime()) ? null : isoLocal(new Date(Math.round(c.getTime() / 60000) * 60000));
+  if (c instanceof Date) {
+    if (Number.isNaN(c.getTime())) return null;
+    // date-only values can land a hair off midnight (serial rounding, DST): within 2 h of it, read the day at noon
+    const h = c.getHours();
+    return isoLocal(h < 2 || h >= 22 ? new Date(c.getTime() + 12 * 3600000) : c);
+  }
   if (typeof c === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(c.trim())) {
     const s = c.trim();
     const d = new Date(s + 'T00:00:00Z');
@@ -150,11 +154,18 @@ export function frequentAmounts(wb: Workbook, m: ImportMapping, min = 3): { amou
 
 type Dir = 'out' | 'in';
 
-export function planImport(wb: Workbook, m: ImportMapping, rules: AmountRule[], enteredBy: ID): PeriodPlan[] {
+/** `currencyOf` lets the planner avoid two-leg transfers between spaces whose base currencies differ. */
+export function planImport(wb: Workbook, m: ImportMapping, rules: AmountRule[], enteredBy: ID, currencyOf?: (spaceId: ID) => string | undefined): PeriodPlan[] {
   const sheet = wb.sheets.find((s) => s.name === m.sheet);
   if (!sheet) return [];
   const plans = new Map<string, PeriodPlan>();
   const seedOf = (cell: string, role: string) => `${m.sheet}\u0000${cell}\u0000${m.targetSpaceId}\u0000${role}`;
+  const summaryRows = new Set((m.rows ?? []).map((r) => r.row));
+  const mismatch = (other: ID) => {
+    const a = currencyOf?.(m.targetSpaceId);
+    const b = currencyOf?.(other);
+    return !!a && !!b && a !== b;
+  };
   const base = (date: string, who: ID) => ({ date, enteredBy: who, imported: true });
 
   for (const { col, periodKey, date } of periodColumns(wb, m)) {
@@ -165,6 +176,11 @@ export function planImport(wb: Workbook, m: ImportMapping, rules: AmountRule[], 
       kind: 'tx', spaceId: m.targetSpaceId, seed: seedOf(cell, 'tx'), summary, primary: true, cell, amount, ruleIndex,
       data: { kind, amount, ...base(date, who), ...extra },
     });
+    /** Like `legs`, but a counterpart with another currency gets only the target leg, as income/expense. */
+    const xfer = (dir: Dir, amount: Minor, cell: string, counterpart: ID, note: string | undefined, summary: boolean, who: ID, ruleIndex?: number): PlannedItem[] =>
+      mismatch(counterpart)
+        ? [tx(dir === 'out' ? 'expense' : 'income', amount, cell, { note: note ?? `${m.sheet}!${cell}` }, summary, who, ruleIndex)]
+        : legs(dir, amount, cell, counterpart, note, summary, who, ruleIndex);
     /** Transfer between the target space and a counterpart: the leg in the target space stands for the cell. */
     const legs = (dir: Dir, amount: Minor, cell: string, counterpart: ID, note: string | undefined, summary: boolean, who: ID, ruleIndex?: number): PlannedItem[] => {
       const transferSeed = seedOf(cell, 'transfer');
@@ -177,7 +193,9 @@ export function planImport(wb: Workbook, m: ImportMapping, rules: AmountRule[], 
     };
 
     if (m.block) {
+      for (let r = m.block.fromRow; r <= m.block.toRow; r++) if (!summaryRows.has(r)) plan.sheetTotal += cellMinor(sheet.rows[r]?.[col]) ?? 0; // independent of the items
       for (let r = m.block.fromRow; r <= m.block.toRow; r++) {
+        if (summaryRows.has(r)) continue; // configured as a summary row: handled below
         const raw = sheet.rows[r]?.[col];
         const cell = cellName(r, col);
         const amount = cellMinor(raw);
@@ -185,7 +203,6 @@ export function planImport(wb: Workbook, m: ImportMapping, rules: AmountRule[], 
           if (nonEmpty(raw)) plan.ignored++;
           continue;
         }
-        plan.sheetTotal += amount;
         const ri = matchRule(rules, amount, periodKey);
         const rule = ri >= 0 ? rules[ri] : undefined;
         let items: PlannedItem[];
@@ -194,9 +211,9 @@ export function planImport(wb: Workbook, m: ImportMapping, rules: AmountRule[], 
           plan.items.push({ kind: 'skip', spaceId: m.targetSpaceId, seed: seedOf(cell, 'skip'), data: {}, primary: true, summary: false, ruleIndex: ri, cell, amount });
           continue;
         } else if (rule?.action === 'transferOut' && rule.counterpartSpaceId) {
-          items = legs('out', amount, cell, rule.counterpartSpaceId, undefined, false, enteredBy, ri);
+          items = xfer('out', amount, cell, rule.counterpartSpaceId, undefined, false, enteredBy, ri);
         } else if (rule?.action === 'transferIn' && rule.counterpartSpaceId) {
-          items = legs('in', amount, cell, rule.counterpartSpaceId, undefined, false, enteredBy, ri);
+          items = xfer('in', amount, cell, rule.counterpartSpaceId, undefined, false, enteredBy, ri);
         } else if (rule?.action === 'transferIn') {
           items = [tx('income', amount, cell, {}, false, enteredBy, ri)];
         } else if (rule?.action === 'debtPayment' && rule.debtId) {
@@ -219,7 +236,7 @@ export function planImport(wb: Workbook, m: ImportMapping, rules: AmountRule[], 
       let items: PlannedItem[];
       if (row.as === 'income' || row.as === 'expense') items = [tx(row.as, amount, cell, extra, true, who)];
       else if (!row.counterpartSpaceId) items = [tx(row.as === 'transferIn' ? 'income' : 'expense', amount, cell, extra, true, who)];
-      else items = legs(row.as === 'transferIn' ? 'in' : 'out', amount, cell, row.counterpartSpaceId, note, true, who);
+      else items = xfer(row.as === 'transferIn' ? 'in' : 'out', amount, cell, row.counterpartSpaceId, note, true, who);
       plan.summaryTotal += amount;
       plan.items.push(...items);
     }

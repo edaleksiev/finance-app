@@ -460,4 +460,5 @@ export const tr: Record<keyof typeof en, string> = {
   'import.progress': '{done} / {total} kaydediliyor…',
   'import.done': 'Tamam: {recorded} kaydedildi, {existing} zaten vardı.',
   'import.partial': '{total} kaydın {recorded} tanesi kaydedildikten sonra durdu. Devam etmek için içe aktarmayı yeniden çalıştırın; hiçbir şey çoğalmaz.',
+  'import.currencyMismatch': 'Diğer alanın para birimi farklı; bu yüzden iki bacaklı aktarım yapılmaz: yalnızca bu alan notlu bir gelir veya gider kaydeder.',
 };

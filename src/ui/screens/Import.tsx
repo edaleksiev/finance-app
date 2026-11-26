@@ -73,7 +73,7 @@ export function Import(p: ScreenCtx) {
 
   const valid = rules.map(toRule);
   const effective = valid.filter((r): r is AmountRule => r !== null);
-  const plan = useMemo(() => (wb && mapping && ctx ? planImport(wb, mapping, effective, ctx.session.userId) : []), [wb, mapping, rules, ctx?.session.userId]);
+  const plan = useMemo(() => (wb && mapping && ctx ? planImport(wb, mapping, effective, ctx.session.userId, (id) => ctx.engine.state(id).meta?.baseCurrency) : []), [wb, mapping, rules, ctx?.session.userId]);
   const suggestions = useMemo(() => (wb && mapping ? frequentAmounts(wb, mapping) : []), [wb, mapping]);
 
   if (!ctx) return null;
@@ -84,7 +84,9 @@ export function Import(p: ScreenCtx) {
   const debts = Object.values(targetState?.debt ?? {}).filter((d) => !d.closed);
   const members = targetState?.meta?.members ?? [];
   const names = ids.map((id) => ({ id, name: spaceName(engine.state(id), id) }));
-  const recordable = plan.flatMap((x) => x.items).filter((i) => i.kind !== 'skip' && session.keyring.spaceIds().includes(i.spaceId)).length;
+  const held = new Set(session.keyring.spaceIds());
+  const recordable = plan.flatMap((x) => x.items).filter((i) => i.kind !== 'skip' && held.has(i.spaceId)).length;
+  const curMismatch = (id: ID) => !!id && !!cur && !!engine.state(id).meta?.baseCurrency && engine.state(id).meta?.baseCurrency !== cur;
   const ignoredTotal = plan.reduce((s, x) => s + x.ignored, 0);
 
   const pickFile = async (f: File | undefined) => {
@@ -131,8 +133,7 @@ export function Import(p: ScreenCtx) {
     setResult(null);
     setProgress({ done: 0, total: recordable });
     try {
-      const keys = new Set(session.keyring.spaceIds());
-      const r = await commitImport(engine, plan, { canWrite: (id) => keys.has(id), onProgress: (done, total) => setProgress({ done, total }) });
+      const r = await commitImport(engine, plan, { canWrite: (id) => held.has(id), onProgress: (done, total) => setProgress({ done, total }) });
       setResult(r);
     } catch {
       setResult({ recorded: 0, existing: 0, total: recordable, failed: true });
@@ -206,6 +207,7 @@ export function Import(p: ScreenCtx) {
                 <div class="field"><label><span>{t('import.rowLabel')}</span><input type="text" value={r.label} onInput={(e) => updRow(i, { label: e.currentTarget.value })} /></label></div>
                 {sel(t('import.rowAs'), r.as, AS.map((a) => ({ id: a, name: t(AS_KEY[a]) })), (v) => updRow(i, { as: v }))}
                 {r.as === 'transferIn' || r.as === 'transferOut' ? sel(t('import.counterpart'), r.counterpartSpaceId, spaceOpts, (v) => updRow(i, { counterpartSpaceId: v })) : null}
+                {(r.as === 'transferIn' || r.as === 'transferOut') && curMismatch(r.counterpartSpaceId) ? <p class="note" role="alert">{t('import.currencyMismatch')}</p> : null}
                 {r.as === 'income' || r.as === 'expense' ? sel(t('add.category'), r.categoryId, catOpts, (v) => updRow(i, { categoryId: v })) : null}
                 {sel(t('import.member'), r.enteredBy, [{ id: '', name: t('import.me') }, ...members.map((m) => ({ id: m.userId, name: m.displayName }))], (v) => updRow(i, { enteredBy: v }))}
                 <button type="button" class="secondary" onClick={() => setSumRows((rs) => rs.filter((_, k) => k !== i))}>{t('common.delete')}</button>
@@ -237,6 +239,7 @@ export function Import(p: ScreenCtx) {
                 {sel(t('import.ruleAction'), r.action, ACTIONS.map((a) => ({ id: a, name: t(ACTION_KEY[a]) })), (v) => upd(i, { action: v }))}
                 {r.action === 'category' || r.action === 'debtPayment' ? sel(t('add.category'), r.categoryId, catOpts, (v) => upd(i, { categoryId: v })) : null}
                 {r.action === 'transferOut' || r.action === 'transferIn' ? sel(t('import.counterpart'), r.counterpartSpaceId, spaceOpts, (v) => upd(i, { counterpartSpaceId: v })) : null}
+                {(r.action === 'transferOut' || r.action === 'transferIn') && curMismatch(r.counterpartSpaceId) ? <p class="note" role="alert">{t('import.currencyMismatch')}</p> : null}
                 {r.action === 'debtPayment' ? sel(t('add.debt.choose'), r.debtId, [{ id: '', name: '-' }, ...debts.map((d) => ({ id: d.id, name: d.name }))], (v) => upd(i, { debtId: v })) : null}
                 {valid[i] === null ? <p class="err" role="alert">{t('import.ruleInvalid')}</p> : null}
                 {r.action === 'debtPayment' && !r.debtId ? <p class="note">{t('import.ruleNeedsDebt')}</p> : null}

@@ -1,6 +1,6 @@
 import writeExcelFile from 'write-excel-file/universal';
 import { beforeAll, describe, expect, it } from 'vitest';
-import { commitImport, deterministicId, frequentAmounts, planImport, readWorkbook, type AmountRule, type ImportMapping, type Workbook } from '../../src/import/excel';
+import { commitImport, deterministicId, headerDate, frequentAmounts, planImport, readWorkbook, type AmountRule, type ImportMapping, type Workbook } from '../../src/import/excel';
 import { emptyState, reduce } from '../../src/domain/events';
 import { fakeEngine, metaEv } from '../ui/fake';
 
@@ -90,6 +90,41 @@ describe('import planning', () => {
 
   it('frequent amounts: in >=3 periods, count then amount desc', () => {
     expect(frequentAmounts(wb, mapping)).toEqual([{ amount: 4000, periods: 4 }]);
+  });
+});
+
+describe('review fixes', () => {
+  it('summary row inside the block range is not also a block item', async () => {
+    const m: ImportMapping = { ...mapping, block: { fromRow: 1, toRow: 4 } };
+    const plan = planImport(wb, m, [], 'u1');
+    for (const p of plan) {
+      expect(p.items.filter((i) => i.cell.endsWith('5'))).toHaveLength(p.summaryTotal ? 1 : 0);
+      expect(p.items.filter((i) => i.cell.endsWith('5')).every((i) => i.summary)).toBe(true);
+    }
+    expect(plan[0].sheetTotal).toBe(100000 + 4000);
+    expect(plan[0].summaryTotal).toBe(30000);
+    const { engine } = fakeEngine({ [T]: [metaEv({ id: T, name: 'S1', currencies: ['USD'], baseCurrency: 'USD', periodStartDay: 26, members: [] })] });
+    await commitImport(engine, plan);
+    const incomes = Object.values(engine.state(T).tx).filter((x) => x.kind === 'income');
+    expect(incomes).toHaveLength(3);
+    expect(incomes.every((x) => x.note === 'Contribution' && x.enteredBy === 'u9')).toBe(true);
+    expect(Object.values(engine.state(T).tx).filter((x) => x.kind === 'expense' && x.amount === 30000)).toHaveLength(0);
+  });
+
+  it('headerDate treats date-only values near midnight as that day', () => {
+    expect(headerDate(new Date(2026, 10, 25, 23, 59, 59, 999))).toBe('2026-11-26');
+    expect(headerDate(new Date(2026, 10, 26, 1, 0, 0))).toBe('2026-11-26');
+    expect(headerDate(new Date(2026, 10, 26, 0, 0, 0))).toBe('2026-11-26');
+  });
+
+  it('different base currencies: only the target leg, as income/expense with a note', () => {
+    const cur = (id: string) => (id === S ? 'EUR' : 'USD');
+    const plan = planImport(wb, { ...mapping, rows: [{ row: 4, as: 'transferIn', label: 'C', counterpartSpaceId: S }] }, rules, 'u1', cur);
+    const all = plan.flatMap((p) => p.items);
+    expect(all.some((i) => i.kind === 'transferLeg')).toBe(false);
+    expect(all.filter((i) => i.summary).every((i) => i.kind === 'tx' && i.data.kind === 'income' && i.data.note === 'C')).toBe(true);
+    const out = all.filter((i) => i.ruleIndex === 0);
+    expect(out.every((i) => i.kind === 'tx' && i.data.kind === 'expense' && typeof i.data.note === 'string')).toBe(true);
   });
 });
 
