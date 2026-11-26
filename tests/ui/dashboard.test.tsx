@@ -84,7 +84,7 @@ describe('Dashboard', () => {
     expect(calls[0].e).toMatchObject({
       op: 'put',
       type: 'tx',
-      data: { kind: 'expense', date: '2026-11-20', amount: 2000, currency: 'USD', debtId: 'd1', recurringId: 'r2', recurringPeriod: '2026-11', enteredBy: 'u1' },
+      data: { kind: 'expense', date: '2026-11-20', amount: 2000, currency: 'USD', debtId: 'd1', note: 'Loan', recurringId: 'r2', recurringPeriod: '2026-11', enteredBy: 'u1' },
     });
     await waitFor(() => expect(screen.queryByTestId('pending-r2')).toBeNull());
   });

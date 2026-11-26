@@ -2,14 +2,17 @@ import { useEffect } from 'preact/hooks';
 import { t } from '../i18n';
 import { userSpaceIds } from './ctx';
 import { Categories } from './screens/Categories';
+import { Currency } from './screens/Currency';
 import { Dashboard } from './screens/Dashboard';
 import { Overview } from './screens/Overview';
 import { go, useRoute } from './router';
 import { useApp } from './store';
 import { Home } from './screens/Home';
+import { Debts } from './screens/Debts';
 import { Join } from './screens/Join';
 import { Lock, ModeChoice } from './screens/Lock';
 import { QuickAdd } from './screens/QuickAdd';
+import { Recurring } from './screens/Recurring';
 import { Setup } from './screens/Setup';
 import { TxList } from './screens/TxList';
 
@@ -40,6 +43,9 @@ export function App() {
   else if (route.name === 'tx' && spaceOk) body = <TxList key={route.params.spaceId} spaceId={route.params.spaceId} initialCategory={route.query.category} />;
   else if (route.name === 'dashboard' && spaceOk) body = <Dashboard key={route.params.spaceId} spaceId={route.params.spaceId} />;
   else if (route.name === 'categories' && spaceOk) body = <Categories key={route.params.spaceId} spaceId={route.params.spaceId} />;
+  else if (route.name === 'debts' && spaceOk) body = <Debts key={route.params.spaceId + (route.query.id ?? '')} spaceId={route.params.spaceId} debtId={route.query.id} />;
+  else if (route.name === 'recurring' && spaceOk) body = <Recurring key={route.params.spaceId} spaceId={route.params.spaceId} />;
+  else if (route.name === 'currency' && spaceOk) body = <Currency key={route.params.spaceId} spaceId={route.params.spaceId} />;
   else if (route.name === 'overview') body = <Overview />;
   else if (rootLike && first) body = null; // redirecting to the first space
   else body = <Home />; // space switcher; later tasks add the other screens

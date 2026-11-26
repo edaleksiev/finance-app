@@ -53,6 +53,7 @@ export function Dashboard(p: ScreenCtx & { spaceId: ID }) {
           currency: rec.currency,
           ...(rec.categoryId ? { categoryId: rec.categoryId } : {}),
           ...(rec.debtId ? { debtId: rec.debtId } : {}),
+          note: rec.name,
           recurringId: rec.id,
           recurringPeriod: per.key,
           enteredBy: session.userId,
@@ -72,6 +73,8 @@ export function Dashboard(p: ScreenCtx & { spaceId: ID }) {
       <nav class="row" aria-label={t('dash.title')}>
         <a href={`${base}/add`}>{t('home.add')}</a>
         <a href={`${base}/tx`}>{t('home.list')}</a>
+        <a href={`${base}/debts`}>{t('dash.debtsLink')}</a>
+        <a href={`${base}/recurring`}>{t('dash.recurringLink')}</a>
         <a href={`${base}/categories`}>{t('dash.categories')}</a>
         <a href="#/spaces">{t('dash.spaces')}</a>
       </nav>

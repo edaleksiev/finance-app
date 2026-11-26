@@ -87,3 +87,4 @@ button:disabled { opacity: 0.5; cursor: default; }
 .histtable { border-collapse: collapse; width: 100%; font-size: 0.85rem; }
 .histtable th, .histtable td { padding: 0.3rem 0.4rem; text-align: right; border-bottom: 1px solid var(--line); white-space: nowrap; }
 .histtable th:first-child, .histtable td:first-child { text-align: left; }
+.badge { display: inline-block; margin-left: 0.5rem; padding: 0 0.5rem; border-radius: 1rem; background: var(--danger); color: var(--accent-fg); font-size: 0.8rem; }
