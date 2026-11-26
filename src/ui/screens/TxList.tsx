@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { formatAmount, parseAmount, type Currency, type Minor, type NumberFormat } from '../../core/money';
-import { periodOf, shiftPeriod, todayISO } from '../../core/period';
 import type { Category, ID, SpaceState } from '../../domain/types';
 import { t } from '../../i18n';
 import { AmountInput, plainAmount } from '../components/Amount';
+import { PeriodPicker, usePeriod } from '../components/PeriodPicker';
 import { spaceName, useCtx, type ScreenCtx, type ScreenEngine } from '../ctx';
 
 type Kind = 'expense' | 'income' | 'transfer' | 'exchange';
@@ -39,10 +39,12 @@ function amountText(r: Row, f: NumberFormat): string {
   return formatAmount(neg ? -r.amount : r.amount, r.currency, f);
 }
 
-export function TxList(p: ScreenCtx & { spaceId: ID }) {
+export function TxList(p: ScreenCtx & { spaceId: ID; initialCategory?: ID }) {
   const ctx = useCtx(p);
-  const [period, setPeriod] = useState<{ shift: number }>({ shift: 0 });
-  const [fCat, setFCat] = useState('');
+  const state = ctx?.engine.state(p.spaceId);
+  const startDay = state?.meta?.periodStartDay ?? 1;
+  const { per, shift, setShift } = usePeriod(startDay);
+  const [fCat, setFCat] = useState(p.initialCategory ?? '');
   const [fMember, setFMember] = useState('');
   const [fType, setFType] = useState('');
   const [q, setQ] = useState('');
@@ -55,12 +57,8 @@ export function TxList(p: ScreenCtx & { spaceId: ID }) {
   useEffect(() => {
     setPicked(new Set());
     setBulkErr(false);
-  }, [fCat, fMember, fType, q, period.shift]);
+  }, [fCat, fMember, fType, q, shift]);
 
-  const state = ctx?.engine.state(p.spaceId);
-  const startDay = state?.meta?.periodStartDay ?? 1;
-  const cur = useMemo(() => periodOf(todayISO(), startDay), [startDay]);
-  const per = period.shift === 0 ? cur : shiftPeriod(cur, period.shift, startDay);
 
   const rows = useMemo(() => {
     if (!state) return [];
@@ -120,17 +118,7 @@ export function TxList(p: ScreenCtx & { spaceId: ID }) {
   return (
     <main class="card">
       <h1>{t('tx.title')}</h1>
-      <div class="row periodbar">
-        <button type="button" class="secondary" aria-label={t('tx.prev')} onClick={() => setPeriod({ shift: period.shift - 1 })}>
-          ‹
-        </button>
-        <strong>
-          {per.start} – {per.end}
-        </strong>
-        <button type="button" class="secondary" aria-label={t('tx.next')} onClick={() => setPeriod({ shift: period.shift + 1 })}>
-          ›
-        </button>
-      </div>
+      <PeriodPicker period={per} shift={shift} onShift={setShift} />
 
       <div class="filters">
         <select aria-label={t('tx.filterType')} value={fType} onChange={(e) => setFType(e.currentTarget.value)}>

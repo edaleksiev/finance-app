@@ -22,7 +22,10 @@ export function useCtx(p: ScreenCtx): { engine: ScreenEngine; session: ScreenSes
   const app = useApp();
   const [, force] = useState(0);
   const engine = p.engine ?? app.engine;
-  useEffect(() => engine?.subscribe(() => force((n) => n + 1)), [engine]);
+  useEffect(() => {
+    force((n) => n + 1); // a change between the first render and this subscription must not be missed
+    return engine?.subscribe(() => force((n) => n + 1));
+  }, [engine]);
   const session = p.session ?? app.session;
   if (!engine || !session) return null;
   return { engine, session, numberFormat: p.numberFormat ?? app.settings.numberFormat };

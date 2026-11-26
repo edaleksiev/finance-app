@@ -3,7 +3,7 @@ import { t } from '../../i18n';
 import { LangSwitch } from '../components/bits';
 import { useApp } from '../store';
 
-/** Placeholder: lists the session's spaces. Dashboards arrive in later tasks. */
+/** Space switcher: lists the session's spaces. */
 export function Home() {
   const app = useApp();
   const [, force] = useState(0);
@@ -30,6 +30,7 @@ export function Home() {
           ))}
         </ul>
       )}
+      {session.keyFile.adminSpaceId ? <a href="#/overview">{t('dash.overview')}</a> : null}
       <div class="row">
         <button type="button" onClick={() => app.lock()}>
           {t('common.lock')}

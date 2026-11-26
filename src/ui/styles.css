@@ -74,3 +74,16 @@ button:disabled { opacity: 0.5; cursor: default; }
 .amt.neg { color: var(--danger); }
 .sheet { position: fixed; inset: auto 0 0 0; max-height: 85vh; overflow: auto; background: var(--bg); border-top: 1px solid var(--line); padding: 1rem; }
 .list a.fab { display: inline-flex; width: 2.5rem; height: 2.5rem; border-radius: 50%; background: var(--accent); color: var(--accent-fg) !important; align-items: center; justify-content: center; font-size: 1.5rem; padding: 0 !important; }
+.bars { list-style: none; padding: 0; margin: 0; }
+.bars a, .bars .barrow { display: grid; gap: 0.2rem; padding: 0.5rem 0; color: inherit; }
+.bar { width: 100%; height: 0.6rem; }
+.progress { height: 0.5rem; border-radius: 0.25rem; background: var(--line); overflow: hidden; }
+.progress > div { height: 100%; background: var(--accent); }
+.kpi { font-size: 1.6rem; font-weight: 600; }
+.section { border-top: 1px solid var(--line); margin-top: 1rem; padding-top: 0.5rem; }
+.section h2 { font-size: 1.05rem; margin: 0.5rem 0; }
+.spread { display: flex; justify-content: space-between; gap: 0.5rem; align-items: center; }
+.tablewrap { overflow-x: auto; }
+.histtable { border-collapse: collapse; width: 100%; font-size: 0.85rem; }
+.histtable th, .histtable td { padding: 0.3rem 0.4rem; text-align: right; border-bottom: 1px solid var(--line); white-space: nowrap; }
+.histtable th:first-child, .histtable td:first-child { text-align: left; }

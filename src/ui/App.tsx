@@ -1,6 +1,9 @@
 import { useEffect } from 'preact/hooks';
 import { t } from '../i18n';
 import { userSpaceIds } from './ctx';
+import { Categories } from './screens/Categories';
+import { Dashboard } from './screens/Dashboard';
+import { Overview } from './screens/Overview';
 import { go, useRoute } from './router';
 import { useApp } from './store';
 import { Home } from './screens/Home';
@@ -17,23 +20,29 @@ export function App() {
   const route = useRoute();
   const signedIn = !!app.session;
   const locked = !signedIn && !OPEN.has(route.name);
+  const first = app.session ? userSpaceIds(app.session)[0] : undefined;
+  const rootLike = signedIn && route.name === 'home';
   const leave = signedIn && OPEN.has(route.name) && !(app.onboarding && route.name === 'setup');
 
   useEffect(() => {
     if (locked && app.configured) go('/lock');
-    else if (leave) go('/');
-  }, [locked, leave, app.configured]);
+    else if (leave || (rootLike && first)) go(first ? `/s/${encodeURIComponent(first)}` : '/');
+  }, [locked, leave, rootLike, first, app.configured]);
 
   const spaceOk = !!app.session && userSpaceIds(app.session).includes(route.params.spaceId ?? '');
   let body;
   if (!signedIn && !app.configured) body = <ModeChoice />; // device type first, then the requested route
-  else if (leave) body = <Home />;
+  else if (leave) body = null; // the effect above routes on
   else if (locked || route.name === 'lock') body = <Lock />;
   else if (route.name === 'setup') body = <Setup />;
   else if (route.name === 'join') body = <Join />;
   else if (route.name === 'add' && spaceOk) body = <QuickAdd spaceId={route.params.spaceId} />;
-  else if (route.name === 'tx' && spaceOk) body = <TxList spaceId={route.params.spaceId} />;
-  else body = <Home />; // later tasks add the other screens
+  else if (route.name === 'tx' && spaceOk) body = <TxList key={route.params.spaceId} spaceId={route.params.spaceId} initialCategory={route.query.category} />;
+  else if (route.name === 'dashboard' && spaceOk) body = <Dashboard key={route.params.spaceId} spaceId={route.params.spaceId} />;
+  else if (route.name === 'categories' && spaceOk) body = <Categories key={route.params.spaceId} spaceId={route.params.spaceId} />;
+  else if (route.name === 'overview') body = <Overview />;
+  else if (rootLike && first) body = null; // redirecting to the first space
+  else body = <Home />; // space switcher; later tasks add the other screens
 
   return (
     <>

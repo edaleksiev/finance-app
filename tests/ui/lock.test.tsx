@@ -171,8 +171,9 @@ describe('unconfigured device', () => {
     await startSession(vault.session);
     location.hash = '#/join';
     render(<App />);
-    expect(await screen.findByText('Spaces')).toBeTruthy();
-    await waitFor(() => expect(location.hash).toBe('#/'));
+    expect(await screen.findByText('Space 1')).toBeTruthy();
+    const personal = vault.session.keyring.spaceIds().find((id) => id !== vault.session.keyFile.adminSpaceId)!;
+    await waitFor(() => expect(location.hash).toBe(`#/s/${personal}`));
   });
 });
 
