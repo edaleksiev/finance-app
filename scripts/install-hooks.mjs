@@ -11,8 +11,13 @@ if (!existsSync(join(repoDir, '.git'))) {
 }
 mkdirSync(hooksDir, { recursive: true });
 
-const body = '#!/bin/sh\nexec node scripts/check-private.mjs\n';
-for (const name of ['pre-commit', 'pre-push']) {
+const hooks = {
+  'pre-commit': 'exec node scripts/check-private.mjs',
+  'pre-push': 'exec node scripts/check-private.mjs',
+  'commit-msg': 'exec node scripts/check-private.mjs --message-file "$1"',
+};
+for (const [name, cmd] of Object.entries(hooks)) {
+  const body = `#!/bin/sh\n${cmd}\n`;
   const file = join(hooksDir, name);
   writeFileSync(file, body);
   chmodSync(file, 0o755);

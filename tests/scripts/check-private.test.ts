@@ -1,9 +1,9 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
-import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, writeFileSync, rmSync, mkdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { execFileSync } from 'node:child_process';
-import { checkPrivate } from '../../scripts/check-private.mjs';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { checkPrivate, checkMessageFile } from '../../scripts/check-private.mjs';
 
 type Hit = { file: string; line: number; term: string };
 
@@ -97,5 +97,65 @@ describe('checkPrivate', () => {
   it('never reports a hit for the terms file itself living in the repo dir', () => {
     writeFileSync(join(dir, 'private-terms.txt'), 'zeynep\n');
     expect(checkPrivate({ repoDir: dir, termsFile: join(dir, 'private-terms.txt') })).toEqual([]);
+  });
+
+  it('scans messages on all branches, not just HEAD', () => {
+    setup({ 'a.ts': 'ok\n' }, 'zeynep\n');
+    const git = (...a: string[]) => execFileSync('git', a, { cwd: dir, stdio: 'pipe' });
+    const c = ['-c', 'user.name=t', '-c', 'user.email=t@example.com', 'commit', '-q', '--allow-empty'];
+    git('init', '-q');
+    git('add', '.');
+    git(...c, '-m', 'base');
+    git('checkout', '-q', '-b', 'other');
+    git(...c, '-m', 'mentions Zeynep');
+    git('checkout', '-q', '-');
+    expect(run().map((h) => `${h.file}:${h.term}`)).toEqual(['commit-message:zeynep']);
+  });
+
+  it('treats an empty git repo as clean', () => {
+    setup({ 'a.ts': 'ok\n' }, 'zeynep\n');
+    execFileSync('git', ['init', '-q'], { cwd: dir });
+    expect(run()).toEqual([]);
+  });
+
+  it('errors (fails closed) when git itself fails', () => {
+    setup({ 'a.ts': 'ok\n' }, 'zeynep\n');
+    mkdirSync(join(dir, '.git'));
+    writeFileSync(join(dir, '.git', 'HEAD'), 'garbage');
+    expect(() => run()).toThrow();
+  });
+});
+
+describe('checkMessageFile', () => {
+  it('reports a hit in a message file and ignores comment lines', () => {
+    const msg = join(dir, 'MSG');
+    writeFileSync(termsFile, 'zeynep\n');
+    writeFileSync(msg, 'chore: thing\n\nfor Zeynep\n# Zeynep in comment\n');
+    expect(checkMessageFile({ messageFile: msg, termsFile })).toEqual([
+      { file: 'commit-message', line: 3, term: 'zeynep' },
+    ]);
+  });
+
+  it('passes a clean message and throws without terms file', () => {
+    const msg = join(dir, 'MSG');
+    writeFileSync(msg, 'chore: ok\n');
+    writeFileSync(termsFile, 'zeynep\n');
+    expect(checkMessageFile({ messageFile: msg, termsFile })).toEqual([]);
+    expect(() => checkMessageFile({ messageFile: msg, termsFile: join(dir, 'x') })).toThrow(
+      'terms file not found',
+    );
+  });
+
+  it('CLI --message-file exits 1 with masked output on a hit', () => {
+    const msg = join(dir, 'MSG');
+    writeFileSync(termsFile, 'zeynep\n');
+    writeFileSync(msg, 'note Zeynep\n');
+    const r = spawnSync('node', [join(process.cwd(), 'scripts/check-private.mjs'), '--message-file', msg], {
+      env: { ...process.env, PRIVATE_TERMS_FILE: termsFile },
+      encoding: 'utf8',
+    });
+    expect(r.status).toBe(1);
+    expect(r.stderr).toContain('z***');
+    expect(r.stderr).not.toMatch(/zeynep/i);
   });
 });

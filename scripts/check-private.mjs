@@ -74,13 +74,9 @@ function git(repoDir, args) {
   });
 }
 
+// A directory with a .git entry is a repo; git errors there must propagate (fail closed).
 function isGitRepo(repoDir) {
-  try {
-    git(repoDir, ['rev-parse', '--git-dir']);
-    return true;
-  } catch {
-    return false;
-  }
+  return existsSync(join(repoDir, '.git'));
 }
 
 function walk(dir, root, out) {
@@ -152,14 +148,28 @@ export function checkPrivate(opts) {
   }
 
   if (repo) {
-    let log = '';
-    try {
-      log = git(repoDir, ['log', '--format=%B']).toString('utf8');
-    } catch {
-      /* no commits yet */
+    // Empty repo (no refs yet) has no messages; any other git error propagates.
+    const refs = git(repoDir, ['for-each-ref', '--count=1']).toString('utf8').trim();
+    if (refs) {
+      const log = git(repoDir, ['log', '--all', '--format=%B']).toString('utf8');
+      scanText(log, 'commit-message', compiled, hits);
     }
-    if (log) scanText(log, 'commit-message', compiled, hits);
   }
+  return hits;
+}
+
+/**
+ * Scan a commit message file (commit-msg hook). Comment lines are ignored like git does.
+ * @param {{ messageFile: string, termsFile: string }} opts
+ */
+export function checkMessageFile(opts) {
+  const compiled = compileTerms(loadTerms(opts.termsFile));
+  const text = readFileSync(opts.messageFile, 'utf8')
+    .split(/\r?\n/)
+    .filter((l) => !l.startsWith('#'))
+    .join('\n');
+  const hits = [];
+  scanText(text, 'commit-message', compiled, hits);
   return hits;
 }
 
@@ -170,7 +180,14 @@ function main() {
   const termsFile = process.env.PRIVATE_TERMS_FILE || resolve(repoDir, '..', 'private-terms.txt');
   let hits;
   try {
-    hits = checkPrivate({ repoDir, termsFile });
+    const i = process.argv.indexOf('--message-file');
+    if (i !== -1) {
+      const messageFile = process.argv[i + 1];
+      if (!messageFile) throw new Error('--message-file needs a path');
+      hits = checkMessageFile({ messageFile, termsFile });
+    } else {
+      hits = checkPrivate({ repoDir, termsFile });
+    }
   } catch (e) {
     console.error(`check-private: ${e.message}`);
     process.exit(1);
