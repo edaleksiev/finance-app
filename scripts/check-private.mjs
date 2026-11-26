@@ -55,7 +55,7 @@ const EMAIL_ALLOWED = /(?:@users\.noreply\.github\.com|^noreply@anthropic\.com|@
 const GENERIC = [
   ['github_pat', /github_pat_[A-Za-z0-9_]{20,}/],
   ['ghp', /ghp_[A-Za-z0-9]{20,}/],
-  ['password', /password\s*=\s*['"][^'"]+['"]/],
+  ['password', /password\s*=\s*['"][^'"]+['"]/i],
 ];
 
 function genericLine(raw) {

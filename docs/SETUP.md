@@ -33,7 +33,7 @@ Sign up at github.com (free plan is enough) and turn on two-factor authenticatio
 4. Expiration: for a personal account you may choose **No expiration**, or a long expiry. Trade-off: a token without expiry never needs renewing, but if it leaks it stays valid until you revoke it; a token with an expiry limits the damage window, but you must renew it (see "Token renewal") and re-invite every member each time.
 5. Copy the token once and keep it in a password manager. If it ever leaks, **revoke it immediately** (Settings → Developer settings → Fine-grained tokens → Delete), then create a new one and follow "Token renewal".
 
-The token is stored on your device only (and only in "own device" mode).
+How the token is kept: the app needs it to talk to the data repo, so it is stored **encrypted, never in plaintext**. It is sealed with your password inside your login code, inside your encrypted key file in the data repo, and inside each invite (sealed with that invite's secret). Anyone who has a login code **and** its password, or an invite code **and** its secret, can obtain the token. This is why a leaked token must be revoked, and why renewing the token means issuing new invites.
 
 ## 4. Create the code repo and enable Pages
 
@@ -50,39 +50,41 @@ The token is stored on your device only (and only in "own device" mode).
 
 ## 6. First run (admin)
 
-1. Choose "Set up a new vault". Pick a language.
-2. Enter the data repo owner, repository name and the access token, then "Check repository". It must report that the repository is private and reachable.
+1. On the lock screen choose "First time here? Set up a new vault". Pick a language.
+2. Enter the data repo owner ("Repository owner"), "Repository name" and "Access token", then "Check repository". It must report that the repository is private and reachable.
 3. Enter a display name, a password, and the first space.
 4. **Write the recovery phrase on paper** and keep it somewhere safe. It is shown once and is the only way back in if you forget your password.
 5. Save the **login code** shown at the end (you need it together with your password on other devices).
 
 ## 7. Inviting a member
 
-1. People → Create user, then choose the spaces they can access.
-2. An **invite code** and a **secret** are shown. Send them through **two different channels** (for example one by message, one by voice). The invite is valid for **24 hours**.
-3. The member opens the app from their home screen, chooses "Join", enters both, and sets their own password. They save their own login code.
+1. Settings → People and spaces → "Create user", then choose the spaces they can access.
+2. An **invite code** and a **secret** are shown ("Invite code", "Secret"). Send them through **two different channels** (for example one by message, one by voice). The invite is valid for **24 hours**.
+3. The member opens the app from their home screen, chooses "Have an invite? Join", enters both, and sets their own password. They save their own login code.
 4. The admin opens the app once afterwards so the new member gets access to the shared spaces.
 
-Forgot password or lost invite: People → Reset password issues a new invite the same way.
+Forgotten password or lost invite for a **member**: only the admin can help. Settings → People and spaces → "Reset password" next to that member issues a new invite the same way.
+
+Forgotten password for the **admin**: on the lock screen choose "Use recovery phrase", enter the repository details and the recovery phrase you wrote on paper, then "Recover", and set a new password ("Set a new password" → "Save password"). Save the new login code.
 
 ## 8. Token renewal
 
 When the token is about to expire (the app warns you) or after revoking it:
 
 1. Create a new token as in step 3.
-2. Settings → Update access token → paste it → save. Save the new login code shown.
-3. Every member needs a new invite: People → Reset password for each member and send the invite as above.
+2. Settings → "Update access token" → paste it into "New access token" → "Update token". Save the new login code shown.
+3. Every member needs a new invite: Settings → People and spaces → "Reset password" for each member and send the invite as above.
 
 ## 9. Shared or work computers
 
-- At unlock choose **"Shared or work computer (leave no trace)"**. Nothing is stored on the device, and the app locks itself after 10 minutes of inactivity.
+- On the lock screen choose **"Shared or work computer (leave no trace)"**. Nothing is stored on the device, and the app locks itself after 10 minutes of inactivity.
 - Use a **private/incognito window** and close it afterwards.
 - Be careful with the clipboard: anything you copy (login code, passwords) may stay available to other programs. Clear it afterwards.
 - The quick-unlock PIN only protects against casual access: a PIN is short and can be attacked offline by someone who can copy the device storage. Use a strong device passcode and full-disk encryption, and do not rely on the PIN alone.
 
 ## 10. Backups
 
-Once a month: Settings → Backups → download the encrypted backup (and optionally the readable and Excel exports). Keep them somewhere other than the data repo. Readable backups are **not encrypted**; store them carefully.
+Once a month: Settings → "Backups" → "Download encrypted backup" (and optionally the readable and Excel exports). Keep them somewhere other than the data repo. Readable backups are **not encrypted**; store them carefully.
 
 ## 11. Optional: move to Cloudflare Pages later
 
@@ -118,7 +120,7 @@ github.com üzerinden kaydolun (ücretsiz plan yeterli) ve iki adımlı doğrula
 4. Son kullanma: kişisel hesapta **No expiration** (süresiz) seçebilir ya da uzun bir süre verebilirsiniz. Artı/eksi: süresiz anahtarı yenilemeniz gerekmez, ancak sızarsa siz iptal edene kadar geçerli kalır; süreli anahtar riski sınırlar, fakat yenilemeniz (bkz. "Anahtar yenileme") ve her seferinde tüm üyeleri yeniden davet etmeniz gerekir.
 5. Anahtarı bir kez kopyalayın ve bir parola yöneticisinde saklayın. Sızarsa **hemen iptal edin** (Settings → Developer settings → Fine-grained tokens → Delete), sonra yenisini oluşturup "Anahtar yenileme" adımlarını izleyin.
 
-Anahtar yalnızca cihazınızda (ve yalnızca "kendi cihazım" modunda) saklanır.
+Anahtarın saklanması: uygulama veri deposuyla konuşmak için ona ihtiyaç duyar; bu yüzden anahtar **şifreli** saklanır, asla düz metin olarak değil. Anahtar, parolanızla mühürlenerek giriş kodunuzun içinde, veri deposundaki şifreli anahtar dosyanızın içinde ve her davetin içinde (o davetin gizli koduyla mühürlenmiş olarak) bulunur. Bir giriş koduna **ve** parolasına ya da bir davet koduna **ve** gizli koduna sahip olan, anahtarı elde edebilir. Bu yüzden sızan bir anahtar iptal edilmeli ve anahtar yenilemek yeni davet çıkarmak anlamına gelir.
 
 ## 4. Kod deposunu oluşturun ve Pages'i açın
 
@@ -135,39 +137,41 @@ Anahtar yalnızca cihazınızda (ve yalnızca "kendi cihazım" modunda) saklanı
 
 ## 6. İlk çalıştırma (yönetici)
 
-1. "Yeni kasa kur" seçeneğini seçin. Dili seçin.
-2. Veri deposunun sahibini, depo adını ve erişim anahtarını girin, ardından "Depoyu denetle". Deponun özel ve erişilebilir olduğunu bildirmelidir.
+1. Kilit ekranında "İlk kez mi geliyorsun? Yeni kasa kur" seçeneğini seçin. Dili seçin.
+2. "Depo sahibi", "Depo adı" ve "Erişim anahtarı" alanlarını doldurun, ardından "Depoyu denetle". Deponun özel ve erişilebilir olduğunu bildirmelidir.
 3. Bir görünen ad, parola ve ilk alanı girin.
 4. **Kurtarma ifadesini kâğıda yazın** ve güvenli bir yerde saklayın. Yalnızca bir kez gösterilir ve parolanızı unutursanız geri dönmenin tek yoludur.
 5. Sonunda gösterilen **giriş kodunu** kaydedin (diğer cihazlarda parolanızla birlikte gerekir).
 
 ## 7. Üye davet etme
 
-1. Kişiler → Kullanıcı oluştur, ardından erişebileceği alanları seçin.
-2. Bir **davet kodu** ve bir **gizli anahtar** gösterilir. Bunları **iki farklı kanaldan** gönderin (örneğin biri mesajla, biri sesli). Davet **24 saat** geçerlidir.
-3. Üye uygulamayı ana ekranından açar, "Katıl" der, ikisini girer ve kendi parolasını belirler. Kendi giriş kodunu kaydeder.
+1. Ayarlar → Kişiler ve alanlar → "Kullanıcı oluştur", ardından erişebileceği alanları seçin.
+2. Bir **davet kodu** ve bir **gizli kod** gösterilir ("Davet kodu", "Gizli kod"). Bunları **iki farklı kanaldan** gönderin (örneğin biri mesajla, biri sesli). Davet **24 saat** geçerlidir.
+3. Üye uygulamayı ana ekranından açar, "Davetin var mı? Katıl" der, ikisini girer ve kendi parolasını belirler. Kendi giriş kodunu kaydeder.
 4. Yönetici, yeni üyenin paylaşılan alanlara erişebilmesi için sonrasında uygulamayı bir kez açar.
 
-Parola unutulursa veya davet kaybolursa: Kişiler → Parolayı sıfırla aynı şekilde yeni davet üretir.
+Bir **üye** parolasını unutursa ya da daveti kaybolursa: yalnızca yönetici yardımcı olabilir. Ayarlar → Kişiler ve alanlar → o üyenin yanındaki "Parolayı sıfırla" aynı şekilde yeni davet üretir.
+
+**Yönetici** parolasını unutursa: kilit ekranında "Kurtarma ifadesini kullan"ı seçin, depo bilgilerini ve kâğıda yazdığınız kurtarma ifadesini girin, "Kurtar"a basın ve yeni bir parola belirleyin ("Yeni parola belirle" → "Parolayı kaydet"). Yeni giriş kodunu kaydedin.
 
 ## 8. Anahtar yenileme
 
 Anahtarın süresi dolmak üzereyken (uygulama uyarır) ya da iptal ettikten sonra:
 
 1. 3. adımdaki gibi yeni bir anahtar oluşturun.
-2. Ayarlar → Erişim anahtarını güncelle → yapıştırın → kaydedin. Gösterilen yeni giriş kodunu kaydedin.
-3. Her üyenin yeni bir davete ihtiyacı vardır: her üye için Kişiler → Parolayı sıfırla ve daveti yukarıdaki gibi gönderin.
+2. Ayarlar → "Erişim anahtarını güncelle" → "Yeni erişim anahtarı" alanına yapıştırın → "Anahtarı güncelle". Gösterilen yeni giriş kodunu kaydedin.
+3. Her üyenin yeni bir davete ihtiyacı vardır: her üye için Ayarlar → Kişiler ve alanlar → "Parolayı sıfırla" ve daveti yukarıdaki gibi gönderin.
 
 ## 9. Ortak veya iş bilgisayarları
 
-- Kilit açarken **"Ortak veya iş bilgisayarı (iz bırakma)"** seçeneğini seçin. Cihazda hiçbir şey saklanmaz ve uygulama 10 dakika işlem yapılmazsa kendini kilitler.
+- Kilit ekranında **"Ortak veya iş bilgisayarı (iz bırakma)"** seçeneğini seçin. Cihazda hiçbir şey saklanmaz ve uygulama 10 dakika işlem yapılmazsa kendini kilitler.
 - **Gizli/incognito pencere** kullanın ve sonra kapatın.
 - Panoya dikkat edin: kopyaladığınız her şey (giriş kodu, parolalar) diğer programlarca erişilebilir kalabilir. Sonra panoyu temizleyin.
 - Hızlı kilit açma PIN'i yalnızca gelişigüzel erişime karşı korur: PIN kısadır ve cihaz depolamasını kopyalayabilen biri tarafından çevrimdışı denenebilir. Güçlü bir cihaz parolası ve disk şifrelemesi kullanın; yalnızca PIN'e güvenmeyin.
 
 ## 10. Yedekler
 
-Ayda bir: Ayarlar → Yedekler → şifreli yedeği indirin (isterseniz okunabilir ve Excel dışa aktarımını da). Yedekleri veri deposundan farklı bir yerde saklayın. Okunabilir yedekler **şifreli değildir**; dikkatle saklayın.
+Ayda bir: Ayarlar → "Yedekler" → "Şifreli yedeği indir" (isterseniz okunabilir ve Excel dışa aktarımını da). Yedekleri veri deposundan farklı bir yerde saklayın. Okunabilir yedekler **şifreli değildir**; dikkatle saklayın.
 
 ## 11. İsteğe bağlı: sonradan Cloudflare Pages'e geçiş
 

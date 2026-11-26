@@ -191,6 +191,11 @@ describe('--ci mode', () => {
     expect(ci().map((h) => h.term)).toEqual(['github_pat', 'ghp', 'email', 'password']);
   });
 
+  it('flags the password literal case-insensitively', () => {
+    writeFileSync(join(dir, 'a.txt'), `Pass${'Word'} = 'hunter2'\n`);
+    expect(ci().map((h) => h.term)).toEqual(['password']);
+  });
+
   it('allows noreply and reserved example addresses and clean text', () => {
     writeFileSync(
       join(dir, 'a.txt'),

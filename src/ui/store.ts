@@ -19,6 +19,7 @@ import { clearPin, enablePin } from './pin';
 import { getRemoteFactory } from './remoteFactory';
 import { RemoteError } from '../storage/remote';
 import { go } from './router';
+import { registerServiceWorker } from './registerSw';
 
 export interface AppState {
   session?: Session;
@@ -237,6 +238,7 @@ export async function switchDeviceMode(mode: DeviceMode): Promise<WipeResult> {
   } else {
     set({ settings: { ...state.settings, mode: 'trusted' }, configured: true });
     saveDeviceSettings(state.settings);
+    registerServiceWorker();
   }
   if (session) await startSession(session);
   return r;
@@ -263,6 +265,7 @@ export function chooseMode(mode: DeviceMode): void {
     const settings: DeviceSettings = { ...state.settings, mode: 'trusted' };
     saveDeviceSettings(settings);
     set({ settings, configured: true });
+    registerServiceWorker(); // no reload needed after choosing own-device mode
   }
 }
 
