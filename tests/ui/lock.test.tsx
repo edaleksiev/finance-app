@@ -11,7 +11,9 @@ import { SyncEngine } from '../../src/sync/engine';
 import { MemoryRemote } from '../../src/storage/memoryRemote';
 import { MemoryCache } from '../../src/storage/cache';
 import { PBKDF2_ITERATIONS } from '../../src/crypto/kdf';
-import { createInvite, createVault, setKdfIterationsForTests } from '../../src/vault/vault';
+import { acceptInvite, createInvite, createVault, setKdfIterationsForTests } from '../../src/vault/vault';
+import { decodeLoginCode } from '../../src/vault/codes';
+import { RemoteError } from '../../src/storage/remote';
 import { setLang } from '../../src/i18n';
 
 const PW = 'correct horse battery';
@@ -318,6 +320,80 @@ describe('device id', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Unlock' }));
     await screen.findByText('Space 1', {}, { timeout: 5000 });
     expect(spy.mock.calls[0][3]).toEqual({ deviceId: dev });
+  });
+});
+
+describe('expired token', () => {
+  function expireToken(valid: string) {
+    setRemoteFactoryForTests((o, r, t) => {
+      if (t === valid) return remote;
+      return new Proxy(remote, {
+        get(target, prop, recv) {
+          const v = Reflect.get(target, prop, recv);
+          if (typeof v !== 'function') return v;
+          return async () => {
+            throw new RemoteError('auth', 'bad credentials', 401);
+          };
+        },
+      });
+    });
+  }
+
+  it('admin: the lock screen asks for a new token, unlocks, and remembers the new login code', async () => {
+    expireToken('tok-2');
+    render(<App />);
+    fireEvent.click(screen.getByText('This is my own device'));
+    await screen.findByLabelText('Login code');
+    fill('Login code', vault.loginCode);
+    fill('Password', PW);
+    await waitFor(() => expect((screen.getByRole('button', { name: 'Unlock' }) as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(screen.getByRole('button', { name: 'Unlock' }));
+    await screen.findByLabelText('New access token', {}, { timeout: 5000 });
+    expect(screen.getByText(/ask the admin for a new invite/)).toBeTruthy();
+    fill('New access token', 'tok-2');
+    fireEvent.click(screen.getByRole('button', { name: 'Continue with the new token' }));
+    await screen.findByText('Your login code', {}, { timeout: 8000 });
+    const shown = (screen.getByRole('textbox') as HTMLTextAreaElement).value;
+    expect(getState().session).toBeUndefined();
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+    await waitFor(() => expect(getState().session).toBeDefined(), { timeout: 8000 });
+    expect(getState().session!.keyFile.token).toBe('tok-2');
+    const stored = await deviceCache()!.get<string>('login');
+    expect(stored).not.toBe(vault.loginCode);
+    expect(stored).toBe(shown);
+    expect(decodeLoginCode(stored!).u).toBe(vault.session.userId);
+  });
+
+  it('member: the new-token attempt explains that a new invite is needed', async () => {
+    const inv = await createInvite(vault.session, { displayName: 'User B' });
+    const acc = await acceptInvite(inv.code, inv.secret, 'member password 1', () => remote);
+    expireToken('tok-2');
+    render(<App />);
+    fireEvent.click(screen.getByText('Shared or work computer (leave no trace)'));
+    await screen.findByLabelText('Login code');
+    fill('Login code', acc.loginCode);
+    fill('Password', 'member password 1');
+    fireEvent.click(screen.getByRole('button', { name: 'Unlock' }));
+    await screen.findByLabelText('New access token', {}, { timeout: 5000 });
+    fill('New access token', 'tok-2');
+    fireEvent.click(screen.getByRole('button', { name: 'Continue with the new token' }));
+    expect(await screen.findByText(/Only the admin can replace the access token/, {}, { timeout: 5000 })).toBeTruthy();
+    expect(getState().session).toBeUndefined();
+  });
+});
+
+describe('grant sync at unlock', () => {
+  it('the store takes the grant result of the admin unlock instead of running the sync again', async () => {
+    const vaultMod = await import('../../src/vault/vault');
+    const s = await vaultMod.unlock(vault.loginCode, PW, () => remote);
+    const g = s.grants;
+    expect(g).toBeDefined();
+    const spy = vi.spyOn(vaultMod, 'syncGrants');
+    chooseMode('trusted');
+    await startSession(s);
+    await new Promise((r) => setTimeout(r, 30));
+    expect(spy).not.toHaveBeenCalled();
+    expect(getState().grants).toBe(g);
   });
 });
 

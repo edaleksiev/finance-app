@@ -21,6 +21,7 @@ import { getRemoteFactory } from './remoteFactory';
 import { RemoteError } from '../storage/remote';
 import { go } from './router';
 import { registerServiceWorker } from './registerSw';
+import { daysUntil, parseExpiry, TOKEN_WARN_DAYS } from './tokenExpiry';
 
 export interface AppState {
   session?: Session;
@@ -31,6 +32,8 @@ export interface AppState {
   notice?: MsgKey;
   /** admin only: result of the last grant sync (pending / mismatched members) */
   grants?: GrantResult;
+  /** admin only: the access token expires within TOKEN_WARN_DAYS (days left, expiry date YYYY-MM-DD) */
+  tokenWarning?: { days: number; date: string };
 }
 
 export const AUTO_LOCK_MS = 10 * 60_000;
@@ -130,7 +133,7 @@ function disarm(): void {
 export function lock(): void {
   state.engine?.stop();
   disarm();
-  set({ session: undefined, engine: undefined, notice: undefined, grants: undefined });
+  set({ session: undefined, engine: undefined, notice: undefined, grants: undefined, tokenWarning: undefined });
   go('/lock');
 }
 
@@ -170,7 +173,32 @@ export async function startSession(session: Session, o: { loginCode?: string; pi
   set({ session, engine, notice });
   arm();
   engine.start();
-  if (session.role === 'admin') void refreshGrants();
+  if (session.role === 'admin') {
+    // the unlock already synced grants: take its result once instead of running the sync again
+    const g = session.grants;
+    session.grants = undefined;
+    if (g) set({ grants: g });
+    else void refreshGrants();
+    void checkTokenExpiry(session);
+  }
+}
+
+/** Admin: app-level notice when the access token expires within TOKEN_WARN_DAYS. Never throws. */
+async function checkTokenExpiry(session: Session): Promise<void> {
+  try {
+    const i = await session.remote.info();
+    if (state.session !== session || !i.tokenExpiresAt) return;
+    const ms = parseExpiry(i.tokenExpiresAt);
+    if (Number.isNaN(ms)) return;
+    const days = daysUntil(ms);
+    set({ tokenWarning: days <= TOKEN_WARN_DAYS ? { days, date: new Date(ms).toISOString().slice(0, 10) } : undefined });
+  } catch {
+    /* offline or rejected: the sync status reports it */
+  }
+}
+
+export function dismissTokenWarning(): void {
+  set({ tokenWarning: undefined });
 }
 
 /** Admin only: writes missing grants and keeps the result for the People screen. Never throws. */
@@ -335,5 +363,5 @@ export function useApp() {
       subs.delete(f);
     };
   }, []);
-  return { ...state, onboarding, lock, startSession, chooseMode, changeLang, dismissNotice, forgetDevice, deviceCache, changeNumberFormat, switchDeviceMode, wipeThisDevice, replaceToken, refreshGrants, rememberLoginCode };
+  return { ...state, onboarding, lock, startSession, chooseMode, changeLang, dismissNotice, dismissTokenWarning, forgetDevice, deviceCache, changeNumberFormat, switchDeviceMode, wipeThisDevice, replaceToken, refreshGrants, rememberLoginCode };
 }

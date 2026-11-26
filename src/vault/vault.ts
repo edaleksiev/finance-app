@@ -60,6 +60,8 @@ export interface Session {
   passwordKey: CryptoKey | null;
   /** KDF parameters of passwordKey (needed to issue login codes). null together with passwordKey. */
   kdf: { salt: string; iter: number } | null;
+  /** Admin: result of the grant sync run by unlock (the app shows it without running it again). */
+  grants?: GrantResult;
 }
 
 export type RemoteFactory = (owner: string, repo: string, token: string) => RemoteStore;
@@ -654,30 +656,69 @@ export async function unlock(
   opts: { deviceId?: ID } = {},
 ): Promise<Session> {
   const c = decodeLoginCode(loginCode);
+  const { key, token } = await openLoginCode(c, password); // wrong password → DecryptError
+  const s = await openVault(make(c.o, c.r, token), c, key, opts.deviceId);
+  await afterUnlock(s);
+  return s;
+}
+
+/** Derives the password key and opens the token envelope of a login code (wrong password → DecryptError). */
+async function openLoginCode(c: ReturnType<typeof decodeLoginCode>, password: string): Promise<{ key: CryptoKey; token: string }> {
   if (c.i < kdfIterations) throw new Error('weak-kdf');
   const key = await deriveKey(password, fromB64url(c.s), c.i);
-  const token = await open<unknown>(key, c.t, 'login'); // wrong password → DecryptError
+  const token = await open<unknown>(key, c.t, 'login');
   if (typeof token !== 'string') throw new DecryptError('bad login code');
-  const remote = make(c.o, c.r, token);
+  return { key, token };
+}
 
+/** Reads meta.json and the user's key file with `remote`; returns the session (no grant handling). */
+async function openVault(remote: RemoteStore, c: ReturnType<typeof decodeLoginCode>, key: CryptoKey, deviceId?: ID): Promise<Session> {
   const mu = metaUser(await readMeta(remote), c.u);
   if (!mu) throw new Error('unknown-user');
   if (mu.iter < kdfIterations) throw new Error('weak-kdf');
-
   const path = keyPath(c.u);
   const r = await remote.read(path);
   if (!r) throw new DecryptError('key file missing');
   const keyFile = await validKeyFile(await open(key, parseEnvelopeText(r.text), path), c.u);
-  const s = await makeSession(remote, keyFile, key, { salt: c.s, iter: c.i }, opts.deviceId);
+  return makeSession(remote, keyFile, key, { salt: c.s, iter: c.i }, deviceId);
+}
+
+/** Grants: a member adopts its signed grants; the admin writes missing ones (best effort, result kept). */
+async function afterUnlock(s: Session): Promise<void> {
   await mergeGrants(s);
   if (s.role === 'admin') {
     try {
-      await syncGrants(s);
+      s.grants = await syncGrants(s);
     } catch {
       /* best effort: retried at the next admin unlock */
     }
   }
-  return s;
+}
+
+/**
+ * Admin, when the token inside the login code no longer works (expired or revoked): the password is checked
+ * against the login code first, then the vault is opened with `newToken` (the repository must be private),
+ * the key file is rewritten with the new token and a new login code is returned. A member cannot do this
+ * (Error('member-needs-invite')): the admin issues a new invite instead.
+ */
+export async function unlockWithNewToken(
+  loginCode: string,
+  password: string,
+  newToken: string,
+  make: RemoteFactory,
+  opts: { deviceId?: ID } = {},
+): Promise<{ session: Session; loginCode: string }> {
+  const c = decodeLoginCode(loginCode);
+  const t = nonEmpty(newToken, 'token');
+  const { key } = await openLoginCode(c, password); // wrong password → DecryptError, before the new token is used
+  const remote = make(c.o, c.r, t);
+  const info = await remote.info();
+  if (info.isPrivate !== true) throw new RemoteError('public-repo');
+  const s = await openVault(remote, c, key, opts.deviceId);
+  if (s.role !== 'admin') throw new Error('member-needs-invite');
+  const code = await updateToken(s, t);
+  await afterUnlock(s);
+  return { session: s, loginCode: code };
 }
 
 export async function unlockWithRecovery(

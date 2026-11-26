@@ -194,6 +194,34 @@ describe('settings', () => {
     expect(await screen.findByText(/expires in [45] days/)).toBeTruthy();
   });
 
+  it('admin: an app-level notice on any screen when the token expires within 30 days', async () => {
+    const soon = new Date(Date.now() + 5 * 86_400_000).toISOString();
+    vi.spyOn(remote, 'info').mockResolvedValue({ isPrivate: true, tokenExpiresAt: soon });
+    const personal = admin.keyring.spaceIds().find((i) => i !== admin.keyFile.adminSpaceId)!;
+    await open(admin, `#/s/${personal}`);
+    const notice = await screen.findByText(/expires in [45] days/);
+    expect(notice.closest('[role=status]')).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Update the token in Settings' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
+    await waitFor(() => expect(screen.queryByText(/expires in [45] days/)).toBeNull());
+  });
+
+  it('no token notice when the expiry is far away, and none for members', async () => {
+    const far = new Date(Date.now() + 90 * 86_400_000).toISOString();
+    const soon = new Date(Date.now() + 5 * 86_400_000).toISOString();
+    const info = vi.spyOn(remote, 'info').mockResolvedValue({ isPrivate: true, tokenExpiresAt: far });
+    await open(admin, '#/spaces');
+    await new Promise((r) => setTimeout(r, 30));
+    expect(screen.queryByText(/expires in/)).toBeNull();
+    cleanup();
+    resetStoreForTests();
+    info.mockResolvedValue({ isPrivate: true, tokenExpiresAt: soon });
+    const m = await member();
+    await open(m, '#/spaces');
+    await new Promise((r) => setTimeout(r, 30));
+    expect(screen.queryByText(/expires in/)).toBeNull();
+  });
+
   it('ephemeral mode: login code is not available, no PIN section, no stored data', async () => {
     chooseMode('ephemeral');
     await startSession(admin);

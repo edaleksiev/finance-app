@@ -75,6 +75,17 @@ When the token is about to expire (the app warns you) or after revoking it:
 2. Settings → "Update access token" → paste it into "New access token" → "Update token". Save the new login code shown.
 3. Every member needs a new invite: Settings → People and spaces → "Reset password" for each member and send the invite as above.
 
+After unlocking, the admin also sees a notice on every screen when the token expires within 30 days.
+
+**If the token already expired (you cannot unlock):** unlocking fails with "The access token was rejected or has expired" and the lock screen shows a "New access token" field.
+
+1. Create a new token as in step 3.
+2. On the lock screen enter your password (and login code, if it is not remembered), paste the token into "New access token" and choose "Continue with the new token". The app checks your password first, then that the repository is still private, and opens the vault with the new token.
+3. A new login code is issued (on your own device it replaces the remembered one; a PIN has to be set again). Save it: the old login code no longer works.
+4. Continue with step 3 above (new invites for every member).
+
+Members cannot do this: when a member's unlock fails because of the token, the member asks the admin for a new invite.
+
 ## 9. Shared or work computers
 
 - On the lock screen choose **"Shared or work computer (leave no trace)"**. Nothing is stored on the device, and the app locks itself after 10 minutes of inactivity.
@@ -161,6 +172,17 @@ Anahtarın süresi dolmak üzereyken (uygulama uyarır) ya da iptal ettikten son
 1. 3. adımdaki gibi yeni bir anahtar oluşturun.
 2. Ayarlar → "Erişim anahtarını güncelle" → "Yeni erişim anahtarı" alanına yapıştırın → "Anahtarı güncelle". Gösterilen yeni giriş kodunu kaydedin.
 3. Her üyenin yeni bir davete ihtiyacı vardır: her üye için Ayarlar → Kişiler ve alanlar → "Parolayı sıfırla" ve daveti yukarıdaki gibi gönderin.
+
+Kilidi açtıktan sonra, anahtarın süresinin dolmasına 30 günden az kaldığında yönetici her ekranda bir uyarı görür.
+
+**Anahtarın süresi zaten dolduysa (kilit açılmıyorsa):** kilit açma "Erişim anahtarı reddedildi veya süresi doldu" hatasıyla başarısız olur ve kilit ekranında "Yeni erişim anahtarı" alanı görünür.
+
+1. 3. adımdaki gibi yeni bir anahtar oluşturun.
+2. Kilit ekranında parolanızı (ve hatırlanmıyorsa giriş kodunu) girin, anahtarı "Yeni erişim anahtarı" alanına yapıştırın ve "Yeni anahtarla devam et"i seçin. Uygulama önce parolanızı, sonra deponun hâlâ özel olduğunu denetler ve kasayı yeni anahtarla açar.
+3. Yeni bir giriş kodu verilir (kendi cihazınızda hatırlanan kodun yerine geçer; PIN yeniden ayarlanmalıdır). Kaydedin: eski giriş kodu artık çalışmaz.
+4. Yukarıdaki 3. adımla devam edin (her üye için yeni davet).
+
+Üyeler bunu yapamaz: anahtar yüzünden kilit açılamadığında üye, yöneticiden yeni bir davet ister.
 
 ## 9. Ortak veya iş bilgisayarları
 

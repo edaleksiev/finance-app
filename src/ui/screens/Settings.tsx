@@ -17,16 +17,8 @@ import { clearPin, enablePin, hasPin, validPin } from '../pin';
 import { go } from '../router';
 import { useApp, vaultDeviceId } from '../store';
 import { userSpaceIds } from '../ctx';
+import { daysUntil, parseExpiry, TOKEN_WARN_DAYS } from '../tokenExpiry';
 
-const TOKEN_WARN_DAYS = 30;
-const DAY = 86_400_000;
-
-/** GitHub sends "YYYY-MM-DD HH:MM:SS UTC"; also accepts ISO strings. */
-function parseExpiry(s: string): number {
-  const direct = Date.parse(s);
-  if (!Number.isNaN(direct)) return direct;
-  return Date.parse(s.replace(' UTC', 'Z').replace(' ', 'T'));
-}
 
 /** Periods from the first dated item to the current period (at least the current one). */
 function periodsFor(state: SpaceState, today: string): Period[] {
@@ -123,7 +115,7 @@ export function Settings() {
   const nf = app.settings.numberFormat;
   const spaces = userSpaceIds(session);
   const selected = spaceId && spaces.includes(spaceId) ? spaceId : spaces[0] ?? '';
-  const days = expiry === null ? null : Math.ceil((expiry - Date.now()) / DAY);
+  const days = expiry === null ? null : daysUntil(expiry);
 
   const setFormat = (next: Partial<NumberFormat>) => {
     const f = { ...nf, ...next };

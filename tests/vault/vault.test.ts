@@ -16,6 +16,7 @@ import {
   setKdfIterationsForTests,
   syncGrants,
   unlock,
+  unlockWithNewToken,
   unlockWithRecovery,
   updateToken,
   type RemoteFactory,
@@ -712,5 +713,90 @@ describe('device id', () => {
     expect(x.deviceId).not.toBe('../bad');
     const y = await unlock(v.loginCode, ADMIN_PW, factory(remote));
     expect(y.deviceId).not.toBe(x.deviceId);
+  });
+});
+
+describe('expired token at unlock', () => {
+  /** a remote that rejects every call made with a token other than `valid` */
+  function gated(remote: RemoteStore, valid: { t: string }): RemoteFactory {
+    return (o, r, t) => {
+      const check = () => {
+        if (t !== valid.t) throw new RemoteError('auth', 'bad credentials', 401);
+      };
+      return new Proxy(remote, {
+        get(target, prop, recv) {
+          const v = Reflect.get(target, prop, recv);
+          if (typeof v !== 'function') return v;
+          return async (...a: unknown[]) => {
+            check();
+            return (v as (...x: unknown[]) => unknown).apply(target, a);
+          };
+        },
+      });
+    };
+  }
+
+  it('admin: a new token reopens the vault, rewrites the key file and returns a new login code', async () => {
+    const { remote, session, loginCode } = await setup();
+    const valid = { t: 'token-new' }; // the old token expired
+    await expect(unlock(loginCode, ADMIN_PW, gated(remote, valid))).rejects.toMatchObject({ code: 'auth' });
+    const r = await unlockWithNewToken(loginCode, ADMIN_PW, 'token-new', gated(remote, valid), { deviceId: 'DEVICE9' });
+    expect(r.session.userId).toBe(session.userId);
+    expect(r.session.keyFile.token).toBe('token-new');
+    expect(r.session.deviceId).toBe('DEVICE9');
+    expect(decodeLoginCode(r.loginCode).u).toBe(session.userId);
+    // the new code unlocks normally and carries the new token
+    const seen: string[] = [];
+    const again = await unlock(r.loginCode, ADMIN_PW, (o, rr, t) => {
+      seen.push(t);
+      return gated(remote, valid)(o, rr, t);
+    });
+    expect(seen).toEqual(['token-new']);
+    expect(again.keyFile.token).toBe('token-new');
+  });
+
+  it('wrong password → DecryptError before the new token is used', async () => {
+    const { remote, loginCode } = await setup();
+    const used: string[] = [];
+    await expect(
+      unlockWithNewToken(loginCode, 'wrong password', 'token-new', (o, r, t) => {
+        used.push(t);
+        return remote;
+      }),
+    ).rejects.toBeInstanceOf(DecryptError);
+    expect(used).toEqual([]);
+  });
+
+  it('a public repository is refused before anything is written', async () => {
+    const { remote, loginCode } = await setup();
+    const before = await dump(remote);
+    const pub = new Proxy(remote, {
+      get(target, prop, recv) {
+        if (prop === 'info') return async () => ({ isPrivate: false });
+        const v = Reflect.get(target, prop, recv);
+        return typeof v === 'function' ? v.bind(target) : v;
+      },
+    });
+    await expect(unlockWithNewToken(loginCode, ADMIN_PW, 'token-new', () => pub)).rejects.toMatchObject({ code: 'public-repo' });
+    expect(await dump(remote)).toEqual(before);
+  });
+
+  it('a member cannot replace the token: needs a new invite', async () => {
+    const f = await family();
+    const before = (await f.remote.read(`keys/${f.inv.userId}.enc`))!.text;
+    await expect(unlockWithNewToken(f.memberCode, MEMBER_PW, 'token-new', factory(f.remote))).rejects.toThrow('member-needs-invite');
+    expect((await f.remote.read(`keys/${f.inv.userId}.enc`))!.text).toBe(before);
+  });
+});
+
+describe('grant sync at unlock', () => {
+  it('the admin unlock returns the grant result it computed', async () => {
+    const { remote, session, loginCode } = await setup();
+    const inv = await createInvite(session, { displayName: 'User B' });
+    await createSpace(session, SPACE('Space 30', [inv.userId]));
+    const a = await unlock(loginCode, ADMIN_PW, factory(remote));
+    expect(a.grants).toEqual({ granted: [], pending: [inv.userId], mismatched: [] });
+    const acc = await acceptInvite(inv.code, inv.secret, MEMBER_PW, factory(remote));
+    expect(acc.session.grants).toBeUndefined();
   });
 });

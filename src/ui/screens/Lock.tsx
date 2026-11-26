@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'preact/hooks';
 import { t, type MsgKey } from '../../i18n';
-import { changePassword, unlock, unlockWithRecovery, type Session } from '../../vault/vault';
+import { RemoteError } from '../../storage/remote';
+import { changePassword, unlock, unlockWithNewToken, unlockWithRecovery, type Session } from '../../vault/vault';
 import { Card, checkPasswords, CopyBox, ErrorLine, Field, LangSwitch, useIdleExpiry } from '../components/bits';
 import { errorKey } from '../errors';
 import { clearPin, enablePin, hasPin, PinError, unlockWithPin, validPin } from '../pin';
@@ -15,6 +16,8 @@ export function Lock() {
   if (view === 'recovery') return <Recovery onBack={() => setView('main')} />;
   return <LockMain onRecovery={() => setView('recovery')} />;
 }
+
+const isAuth = (e: unknown) => e instanceof RemoteError && e.code === 'auth';
 
 export function ModeChoice() {
   const app = useApp();
@@ -54,6 +57,13 @@ function LockMain({ onRecovery }: { onRecovery: () => void }) {
   const [pinMsg, setPinMsg] = useState('');
   const [info, setInfo] = useState('');
   const [busy, setBusy] = useState(false);
+  /** the token inside the login code was rejected: offer to continue with a new one (admin) */
+  const [tokenRejected, setTokenRejected] = useState(false);
+  const [newToken, setNewToken] = useState('');
+  const [tokenErr, setTokenErr] = useState<MsgKey | ''>('');
+  const [renewed, setRenewed] = useState<{ session: Session; loginCode: string } | null>(null);
+
+  useIdleExpiry(!!renewed, () => setRenewed(null));
 
   useEffect(() => {
     if (!trusted || !cache) return;
@@ -114,6 +124,7 @@ function LockMain({ onRecovery }: { onRecovery: () => void }) {
       }
       await finish(session, loginCode.trim(), wantPin, password);
     } catch (e) {
+      if (isAuth(e)) setTokenRejected(true);
       setErr(errorKey(e, 'password'));
     } finally {
       setBusy(false);
@@ -135,9 +146,30 @@ function LockMain({ onRecovery }: { onRecovery: () => void }) {
           setPinOn(false);
           setPinMsg(t('lock.pinWiped'));
         } else setPinMsg(t('lock.pinWrong', { n: e.left }));
-      } else setErr(errorKey(e, 'password'));
+      } else {
+        if (isAuth(e)) {
+          setTokenRejected(true);
+          setUsePassword(true); // the new-token form needs the password
+        }
+        setErr(errorKey(e, 'password'));
+      }
     } finally {
       setPinEntry('');
+      setBusy(false);
+    }
+  }
+
+  async function doNewToken() {
+    const loginCode = (useStored ? stored! : code).trim();
+    setBusy(true);
+    setTokenErr('');
+    try {
+      const r = await unlockWithNewToken(loginCode, pw, newToken.trim(), getRemoteFactory(), { deviceId: vaultDeviceId() });
+      setNewToken('');
+      setRenewed(r); // the old login code no longer works: show the new one before continuing
+    } catch (e) {
+      setTokenErr(errorKey(e, 'password'));
+    } finally {
       setBusy(false);
     }
   }
@@ -148,6 +180,26 @@ function LockMain({ onRecovery }: { onRecovery: () => void }) {
   }
 
   const showPin = useStored && pinOn && !usePassword;
+
+  if (renewed) {
+    return (
+      <Card title={t('setup.loginCodeTitle')}>
+        <p>{t('setup.loginCodeInfo')}</p>
+        <CopyBox text={renewed.loginCode} />
+        <button
+          type="button"
+          onClick={() => {
+            const r = renewed;
+            setRenewed(null);
+            // the new login code replaces the remembered one (startSession drops the PIN of the old code)
+            void finish(r.session, r.loginCode);
+          }}
+        >
+          {t('common.continue')}
+        </button>
+      </Card>
+    );
+  }
 
   return (
     <Card title={t('lock.title')}>
@@ -199,6 +251,22 @@ function LockMain({ onRecovery }: { onRecovery: () => void }) {
           </div>
         </form>
       )}
+      {tokenRejected && !showPin ? (
+        <form
+          class="section"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void doNewToken();
+          }}
+        >
+          <p class="note">{t('lock.tokenRejected')}</p>
+          <Field label={t('lock.newToken')} type="password" value={newToken} onInput={setNewToken} />
+          <ErrorLine k={tokenErr} />
+          <button type="submit" disabled={busy || newToken.trim() === '' || pw === '' || (!useStored && code.trim() === '')}>
+            {t('lock.newTokenSubmit')}
+          </button>
+        </form>
+      ) : null}
       <div class="stack" style="margin-top:1rem">
         <button type="button" class="link" onClick={onRecovery}>{t('lock.useRecovery')}</button>
         <a href="#/setup">{t('lock.firstTime')}</a>
