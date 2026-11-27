@@ -494,4 +494,8 @@ export const tr: Record<keyof typeof en, string> = {
   'nav.soon': 'Bu sayfa sonraki bir güncellemede gelecek.',
   'scope.label': 'Görüntülenen finans',
   'scope.all': 'Tümü',
+  'chart.other': 'Diğer',
+  'chart.empty': 'Bu dönem için veri yok',
+  'chart.bars.aria': 'Gelir {income}, gider {expense}',
+  'chart.donut.aria': 'Toplam {total}',
 };

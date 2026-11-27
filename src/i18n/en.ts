@@ -492,4 +492,8 @@ export const en = {
   'nav.soon': 'This page arrives in a later update.',
   'scope.label': 'View finances for',
   'scope.all': 'All',
+  'chart.other': 'Other',
+  'chart.empty': 'No data for this period',
+  'chart.bars.aria': 'Income {income}, expenses {expense}',
+  'chart.donut.aria': 'Total {total}',
 } as const;
