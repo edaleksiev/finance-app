@@ -10,14 +10,14 @@
 .k-card-sub { font-size: var(--fs-12); color: var(--muted); margin: 2px 0 0; }
 .k-card-action { display: flex; align-items: center; gap: 8px; }
 
-.k-stat { display: flex; gap: 12px; align-items: center; background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 16px; color: var(--ink); --tone: var(--blue); }
-.k-stat.tone-green { --tone: var(--green); }
-.k-stat.tone-coral { --tone: var(--coral); }
-.k-stat.tone-blue { --tone: var(--blue); }
-.k-stat.tone-purple { --tone: var(--purple); }
+.k-stat { display: flex; gap: 12px; align-items: center; background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 16px; color: var(--ink); --tone: var(--blue); --tone-text: var(--blue-text); }
+.k-stat.tone-green { --tone: var(--green); --tone-text: var(--green-text); }
+.k-stat.tone-coral { --tone: var(--coral); --tone-text: var(--coral-text); }
+.k-stat.tone-blue { --tone: var(--blue); --tone-text: var(--blue-text); }
+.k-stat.tone-purple { --tone: var(--purple); --tone-text: var(--purple-text); }
 .k-stat-icon { display: inline-flex; align-items: center; justify-content: center; width: 40px; height: 40px; border-radius: 10px; color: var(--tone); background: color-mix(in srgb, var(--tone) 14%, transparent); }
 .k-stat-label { font-size: var(--fs-12); color: var(--muted); }
-.k-stat-value { font-size: var(--fs-24); font-weight: 700; line-height: 1.2; color: var(--tone); font-variant-numeric: tabular-nums; }
+.k-stat-value { font-size: var(--fs-24); font-weight: 700; line-height: 1.2; color: var(--tone-text); font-variant-numeric: tabular-nums; }
 .k-stat-hint { font-size: var(--fs-12); color: var(--muted); margin-top: 2px; }
 
 .k-btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; padding: 0 16px; border-radius: 10px; font-size: var(--fs-14); font-weight: 600; border: 1px solid var(--blue); background: var(--blue); color: var(--accent-fg); cursor: pointer; }
@@ -30,13 +30,13 @@
 
 .k-icon-btn { display: inline-flex; align-items: center; justify-content: center; width: 44px; height: 44px; min-height: 44px; padding: 0; border-radius: 10px; border: 0; background: transparent; color: var(--muted); cursor: pointer; }
 
-.k-badge { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: var(--fs-12); font-weight: 600; background: color-mix(in srgb, var(--tone, var(--muted)) 14%, transparent); color: var(--tone, var(--muted)); }
-.k-badge.tone-green { --tone: var(--green); }
-.k-badge.tone-coral { --tone: var(--coral); }
-.k-badge.tone-blue { --tone: var(--blue); }
-.k-badge.tone-purple { --tone: var(--purple); }
-.k-badge.tone-gold { --tone: var(--gold); }
-.k-badge.tone-muted { --tone: var(--muted); }
+.k-badge { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: var(--fs-12); font-weight: 600; background: color-mix(in srgb, var(--tone, var(--muted)) 14%, transparent); color: var(--tone-text, var(--muted)); }
+.k-badge.tone-green { --tone: var(--green); --tone-text: var(--green-text); }
+.k-badge.tone-coral { --tone: var(--coral); --tone-text: var(--coral-text); }
+.k-badge.tone-blue { --tone: var(--blue); --tone-text: var(--blue-text); }
+.k-badge.tone-purple { --tone: var(--purple); --tone-text: var(--purple-text); }
+.k-badge.tone-gold { --tone: var(--gold); --tone-text: var(--gold-text); }
+.k-badge.tone-muted { --tone: var(--muted); --tone-text: var(--muted); }
 
 .k-empty { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 32px 16px; color: var(--muted); text-align: center; }
 .k-empty p { margin: 0; font-size: var(--fs-14); }

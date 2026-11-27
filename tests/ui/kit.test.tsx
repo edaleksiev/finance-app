@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen } from '@testing-library/preact';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/preact';
 import { Icon, ICON_NAMES } from '../../src/ui/icons';
 import { StatCard } from '../../src/ui/kit/StatCard';
 import { Modal } from '../../src/ui/kit/Modal';
@@ -10,6 +10,26 @@ import { Button } from '../../src/ui/kit/Button';
 import { Badge } from '../../src/ui/kit/Badge';
 import { Empty } from '../../src/ui/kit/Empty';
 import { Table } from '../../src/ui/kit/Table';
+import { readFileSync } from 'node:fs';
+
+function lum(hex: string): number {
+  const c = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255).map((v) => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4));
+  return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+}
+function contrast(a: string, b: string): number {
+  const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p);
+  return (x + 0.05) / (y + 0.05);
+}
+function vars(block: RegExp): Record<string, string> {
+  const css = readFileSync('src/ui/styles/tokens.css', 'utf8');
+  const m = css.match(block)![1];
+  return Object.fromEntries([...m.matchAll(/--([\w-]+):\s*(#[0-9a-fA-F]{6})/g)].map((r) => [r[1], r[2]]));
+}
+function mix(fg: string, bg: string, pct: number): string {
+  const h = (i: number) => Math.round(parseInt(fg.slice(i, i + 2), 16) * pct + parseInt(bg.slice(i, i + 2), 16) * (1 - pct)).toString(16).padStart(2, '0');
+  return '#' + h(1) + h(3) + h(5);
+}
+
 
 afterEach(() => {
   cleanup();
@@ -79,7 +99,9 @@ describe('Modal', () => {
     const { container } = render(<Modal open title="T" onClose={onClose}><p>body</p></Modal>);
     fireEvent.click(screen.getByText('body'));
     expect(onClose).not.toHaveBeenCalled();
-    fireEvent.click(container.querySelector('.k-backdrop')!);
+    const bd = container.querySelector('.k-backdrop')!;
+    fireEvent.pointerDown(bd);
+    fireEvent.click(bd);
     expect(onClose).toHaveBeenCalledTimes(1);
   });
   it('Tab wraps within the dialog', () => {
@@ -127,5 +149,67 @@ describe('small parts', () => {
     expect(screen.getByText('A')).toBeTruthy();
     rerender(<Table columns={cols} rows={[]} empty="none" />);
     expect(screen.getByText('none')).toBeTruthy();
+  });
+});
+
+describe('contrast', () => {
+  const themes = [
+    ['light', vars(/:root\s*\{([^}]*)\}/)],
+    ['dark', vars(/\[data-theme='dark'\]\s*\{([^}]*)\}/)],
+  ] as const;
+  for (const [name, v] of themes) {
+    const light = name === 'light';
+    const surfaces = [v.card ?? '#ffffff', v.bg];
+    it(`${name}: muted text >= 4.5`, () => {
+      for (const s of surfaces) expect(contrast(v.muted, s)).toBeGreaterThanOrEqual(4.5);
+    });
+    it(`${name}: badge and stat text tones >= 4.5 on their tinted backgrounds`, () => {
+      for (const tone of ['green', 'coral', 'gold', 'blue', 'purple']) {
+        const fg = v[`${tone}-text`];
+        expect(fg, tone).toBeTruthy();
+        for (const s of surfaces) {
+          const tint = mix(v[tone], s, 0.14);
+          expect(contrast(fg, tint), `${name} ${tone} on ${s}`).toBeGreaterThanOrEqual(4.5);
+        }
+      }
+      void light;
+    });
+  }
+});
+
+describe('nested overlays', () => {
+  it('scroll lock is counted', async () => {
+    const a = render(<Modal open title="A" onClose={() => {}}>a</Modal>);
+    const b = render(<Sheet open title="B" onClose={() => {}}>b</Sheet>);
+    expect(document.body.style.overflow).toBe('hidden');
+    a.unmount();
+    await new Promise((r) => setTimeout(r, 30));
+    expect(document.body.style.overflow).toBe('hidden');
+    b.unmount();
+    await waitFor(() => expect(document.body.style.overflow).toBe(''));
+  });
+});
+
+describe('overlay focus and backdrop', () => {
+  it('prefers [data-autofocus], then first body focusable, then Close', () => {
+    const { unmount } = render(<Modal open title="T" onClose={() => {}}><input aria-label="one" /><input aria-label="two" data-autofocus /></Modal>);
+    expect((document.activeElement as HTMLElement).getAttribute('aria-label')).toBe('two');
+    unmount();
+    render(<Modal open title="T" onClose={() => {}}><input aria-label="one" /></Modal>);
+    expect((document.activeElement as HTMLElement).getAttribute('aria-label')).toBe('one');
+    cleanup();
+    render(<Modal open title="T" onClose={() => {}}><p>none</p></Modal>);
+    expect(document.activeElement!.getAttribute('aria-label')).toBe('Close');
+  });
+  it('press started inside the dialog and released on the backdrop does not close', () => {
+    const onClose = vi.fn();
+    const { container } = render(<Modal open title="T" onClose={onClose}><p>body</p></Modal>);
+    const bd = container.querySelector('.k-backdrop')!;
+    fireEvent.pointerDown(screen.getByText('body'));
+    fireEvent.click(bd);
+    expect(onClose).not.toHaveBeenCalled();
+    fireEvent.pointerDown(bd);
+    fireEvent.click(bd);
+    expect(onClose).toHaveBeenCalledTimes(1);
   });
 });

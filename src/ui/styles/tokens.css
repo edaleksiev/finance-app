@@ -2,7 +2,7 @@
   --navy: #173f75;
   --blue: #3478bd;
   --ink: #1d3049;
-  --muted: #6f7f94;
+  --muted: #5b6b80;
   --line: #e7ecf2;
   --bg: #f4f6fa;
   --card: #ffffff;
@@ -10,6 +10,12 @@
   --coral: #d4685a;
   --gold: #c99a2e;
   --purple: #7a5cc7;
+  /* darkened shades for text on tinted/white surfaces; bright tones stay for icons and fills */
+  --green-text: #0c6e4f;
+  --coral-text: #a8423a;
+  --gold-text: #7f5c10;
+  --blue-text: #245b96;
+  --purple-text: #5d43a6;
 
   /* legacy aliases used by older screens */
   --fg: var(--ink);
@@ -46,6 +52,11 @@
   --coral: #ec8a7c;
   --gold: #e0b857;
   --purple: #a48ae6;
+  --green-text: #3fc79a;
+  --coral-text: #ec8a7c;
+  --gold-text: #e0b857;
+  --blue-text: #6aa5e6;
+  --purple-text: #b09ae9;
   --accent-fg: #0b1220;
   --danger: #ff8a80;
   --hero-bg: linear-gradient(115deg, #1c4a85, #2b6199);

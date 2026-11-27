@@ -20,6 +20,7 @@ import { clearPin, enablePin } from './pin';
 import { getRemoteFactory } from './remoteFactory';
 import { RemoteError } from '../storage/remote';
 import { go } from './router';
+import { syncThemeFromDevice } from './theme';
 import { registerServiceWorker } from './registerSw';
 import { daysUntil, parseExpiry, TOKEN_WARN_DAYS } from './tokenExpiry';
 
@@ -170,6 +171,7 @@ export function lock(): void {
 /** Builds and starts the sync engine for an unlocked session. Does not navigate. */
 export async function startSession(session: Session, o: { loginCode?: string; pin?: { pin: string; password: string } } = {}): Promise<void> {
   const settings = state.settings;
+  void syncThemeFromDevice();
   if (o.loginCode && settings.mode === 'trusted') {
     try {
       const dc = deviceCache();
@@ -337,6 +339,7 @@ export function chooseMode(mode: DeviceMode): void {
     saveDeviceSettings(settings);
     set({ settings, configured: true });
     registerServiceWorker(); // no reload needed after choosing own-device mode
+    void syncThemeFromDevice();
   }
 }
 
