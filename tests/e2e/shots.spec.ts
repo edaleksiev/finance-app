@@ -121,11 +121,53 @@ async function checkNoOverflow(page: Page, label: string): Promise<void> {
   if (bad.length > 0) throw new Error(`${label}: horizontal overflow\n  ${bad.slice(0, 10).join('\n  ')}`);
 }
 
+
+/**
+ * Accessibility spot check (phone and narrow tablet): every visible control is at least 44x44 CSS px, every
+ * svg[role=img] has an accessible name, every img has alt. Documented exemptions: inline text links inside running
+ * text (a link that shares its parent with other text), and visually hidden (.sr-only) elements.
+ */
+async function checkA11y(page: Page, label: string): Promise<void> {
+  const bad = await page.evaluate(() => {
+    const out: string[] = [];
+    const name = (el: Element) => {
+      const cls = typeof el.className === 'string' ? el.className : el.getAttribute('class') ?? '';
+      return `${el.tagName.toLowerCase()}${cls ? '.' + cls.trim().split(/\s+/).join('.') : ''} "${(el.textContent ?? '').trim().slice(0, 24)}"`;
+    };
+    const visible = (el: Element) => {
+      const cs = getComputedStyle(el);
+      if (cs.visibility === 'hidden' || cs.display === 'none' || el.closest('.sr-only')) return false;
+      const r = el.getBoundingClientRect();
+      return r.width > 0 && r.height > 0;
+    };
+    const inlineInText = (el: Element) => {
+      if (el.tagName !== 'A' || !el.parentElement) return false;
+      const own = Array.from(el.parentElement.childNodes).some((n) => n.nodeType === 3 && (n.textContent ?? '').trim().length > 0);
+      return own && getComputedStyle(el).display === 'inline';
+    };
+    for (const el of document.querySelectorAll('button, a[href], [role=button], input[type=checkbox], select')) {
+      if (!visible(el) || inlineInText(el)) continue;
+      // a checkbox wrapped in (or tied to) a label is hit through the label
+      const target = el.tagName === 'INPUT' ? el.closest('label') ?? el : el;
+      const r = target.getBoundingClientRect();
+      if (r.width < 43.5 || r.height < 43.5) out.push(`${name(el)} is ${Math.round(r.width)}x${Math.round(r.height)}`);
+    }
+    for (const el of document.querySelectorAll('svg[role=img]')) {
+      const named = el.getAttribute('aria-label')?.trim() || el.getAttribute('aria-labelledby') || el.querySelector('title')?.textContent?.trim();
+      if (!named) out.push(`svg[role=img] without a name: ${name(el)}`);
+    }
+    for (const el of document.querySelectorAll('img')) if (!el.hasAttribute('alt')) out.push(`img without alt: ${el.getAttribute('src')}`);
+    return out;
+  });
+  if (bad.length > 0) throw new Error(`${label}: accessibility\n  ${bad.slice(0, 15).join('\n  ')}`);
+}
+
 /** One screenshot at a viewport: overflow check, then the full page height. */
-async function shoot(page: Page, vp: { width: number; height: number }, label: string, file: string): Promise<void> {
+async function shoot(page: Page, vp: { name: string; width: number; height: number }, label: string, file: string): Promise<void> {
   await page.setViewportSize({ width: vp.width, height: vp.height });
   await settle(page);
   await checkNoOverflow(page, label);
+  if (vp.name === 'iphone' || vp.name === 'tablet-narrow') await checkA11y(page, label);
   const h = await page.evaluate(() => document.documentElement.scrollHeight);
   if (h > vp.height) {
     await page.setViewportSize({ width: vp.width, height: h });
@@ -194,6 +236,7 @@ async function main(): Promise<void> {
           if (landed !== '#/' + target && !target.startsWith('dashboard')) throw new Error(`${route} ${role.name}: redirected to ${landed}`);
           if (vp.name === 'iphone') await checkTabBarClearance(page, `${route} ${vp.name} ${role.name}`);
           await checkNoOverflow(page, `${route} ${vp.name} ${role.name}`);
+          if (vp.name === 'iphone' || vp.name === 'tablet-narrow') await checkA11y(page, `${route} ${vp.name} ${role.name}`);
           const file = `${OUT}/${fileName(route)}-${vp.name}-${role.name}.png`;
           // grow the window to the page height instead of a stitched full-page shot, so fixed and sticky
           // parts (tab bar, sidebar) sit where a user sees them at the end of the page
@@ -219,6 +262,7 @@ async function main(): Promise<void> {
           const file = `${OUT}/ui-invite-${vp.name}-${role.name}.png`;
           await settle(page);
           await checkNoOverflow(page, `ui:invite ${vp.name}`);
+          if (vp.name === 'iphone') await checkA11y(page, `ui:invite ${vp.name}`);
           await page.screenshot({ path: file, animations: 'disabled' }); // viewport only: the dialog is fixed
           saved.push(file);
           await page.getByRole('dialog').getByRole('button', { name: 'Done' }).click();

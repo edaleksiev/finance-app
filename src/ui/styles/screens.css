@@ -332,6 +332,8 @@
 
 @media (max-width: 1099.98px) {
   .txp-head-actions { justify-content: flex-start; }
+  .txp-nav .k-icon-btn { width: 44px; height: 44px; min-height: 44px; }
+  .txp-menu-pop button { min-height: 44px; }
 }
 @media (max-width: 699.98px) {
   .txp-head-actions, .txp-period, .txp-range { width: 100%; }
@@ -965,7 +967,7 @@
 .auth button { min-height: 46px; padding: 0 18px; border-radius: 10px; border-color: var(--navy); background: var(--navy); color: #fff; font-weight: 600; }
 :root[data-theme='dark'] .auth button { border-color: var(--blue); background: var(--blue); color: var(--accent-fg); }
 .auth button.secondary { border-color: var(--line); background: transparent; color: var(--ink); }
-.auth button.link { min-height: 44px; padding: 0 4px; border-color: transparent; background: transparent; color: var(--blue-text); }
+.auth button.link { min-height: 44px; min-width: 44px; padding: 0 4px; border-color: transparent; background: transparent; color: var(--blue-text); }
 .auth button:focus-visible, .auth a:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
 .auth a { color: var(--blue-text); font-weight: 600; text-decoration: none; }
 .auth a:hover, .auth button.link:hover { text-decoration: underline; }
