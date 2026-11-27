@@ -21,6 +21,7 @@ import { Lock, ModeChoice } from './screens/Lock';
 import { Recurring } from './screens/Recurring';
 import { Setup } from './screens/Setup';
 import { Transactions } from './screens/Transactions';
+import { Calendar } from './screens/Calendar';
 
 const OPEN = new Set(['lock', 'setup', 'join']);
 
@@ -55,7 +56,7 @@ function MorePage() {
 }
 
 /** Pages of later tasks: an empty state until they land. */
-function Soon(p: { icon: 'calendar' | 'reports' }) {
+function Soon(p: { icon: 'reports' }) {
   return <Empty icon={p.icon} text={t('nav.soon')} />;
 }
 
@@ -102,7 +103,7 @@ export function App() {
   else if (route.name === 'join') body = <Join />;
   else if (route.name === 'dashboard' && !route.params.spaceId) body = <Dashboard />;
   else if (route.name === 'transactions') body = scopeIds.length > 0 ? <Transactions key={scopeIds.join(',')} /> : <Empty icon="transactions" text={t('home.noSpaces')} />;
-  else if (route.name === 'calendar') body = <Soon icon="calendar" />;
+  else if (route.name === 'calendar') body = scopeIds.length > 0 ? <Calendar key={scopeIds.join(',')} /> : <Empty icon="calendar" text={t('home.noSpaces')} />;
   else if (route.name === 'reports') body = <Soon icon="reports" />;
   else if (route.name === 'reportsPrint') {
     body = <Soon icon="reports" />;

@@ -1,5 +1,5 @@
 import { useRef, useState } from 'preact/hooks';
-import { newId } from '../../core/ids';
+import { recordPaid } from '../payDue';
 import { formatAmount, type Currency, type Minor } from '../../core/money';
 import { addDays, periodOf, todayISO, type Period } from '../../core/period';
 import { recent, remainingDebt, scopeBalances, scopeTotals, series, type Spaces } from '../../domain/aggregate';
@@ -89,23 +89,7 @@ export function Dashboard(p: ScreenCtx) {
     setBusy(it.key);
     setErr(false);
     try {
-      await engine.record(it.spaceId, {
-        op: 'put',
-        type: 'tx',
-        key: newId(),
-        data: {
-          kind: rec.kind,
-          date: it.date < today ? today : it.date,
-          amount: rec.amount,
-          currency: rec.currency,
-          ...(rec.categoryId ? { categoryId: rec.categoryId } : {}),
-          ...(rec.debtId ? { debtId: rec.debtId } : {}),
-          note: rec.name,
-          recurringId: rec.id,
-          recurringPeriod: it.periodKey,
-          enteredBy: session.userId,
-        },
-      });
+      await recordPaid(engine, it, today, session.userId);
     } catch {
       setErr(true);
     } finally {
