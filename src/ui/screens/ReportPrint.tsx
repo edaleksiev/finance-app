@@ -1,4 +1,4 @@
-import { useEffect } from 'preact/hooks';
+import { useEffect, useRef } from 'preact/hooks';
 import { formatAmount, type Minor } from '../../core/money';
 import { todayISO } from '../../core/period';
 import { t } from '../../i18n';
@@ -20,9 +20,14 @@ const PRINT_DELAY_MS = 300;
 export function ReportPrint(p: ScreenCtx) {
   const rep = useReport(p);
   const ready = !!rep;
+  const printed = useRef(false); // at most one automatic print per mount, whatever re-renders
   useEffect(() => {
-    if (!ready) return;
-    const id = setTimeout(() => window.print(), PRINT_DELAY_MS);
+    if (!ready || printed.current) return;
+    const id = setTimeout(() => {
+      if (printed.current) return;
+      printed.current = true;
+      window.print();
+    }, PRINT_DELAY_MS);
     return () => clearTimeout(id);
   }, [ready]);
   if (!rep) return null;

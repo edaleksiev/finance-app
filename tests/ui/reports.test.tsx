@@ -301,6 +301,18 @@ describe('Excel export of a report', () => {
     expect(tx).toHaveLength(1 + 5 + 1); // p: 4 tx + 1 transfer in November; s: 1
   });
 
+  it('an author who is not a member is written as "Others", never as a raw id (both languages)', async () => {
+    const { engine } = data();
+    const range = { from: '2026-11-01', to: '2026-11-30' };
+    for (const [lang, label] of [['en', 'Others'], ['tr', 'Diğerleri']] as const) {
+      const blob = await exportExcelSpaces([{ name: 'Personal', state: engine.state('p') }], [{ key: 'k', start: range.from, end: range.to }], range, lang);
+      const tx = (await readExcelFile(Buffer.from(await blob.arrayBuffer())))[1].data;
+      expect(tx.some((r) => r.includes('gone'))).toBe(false);
+      expect(tx.find((r) => r[0] === '2026-11-12')![6]).toBe(label);
+      expect(tx.find((r) => r[0] === '2026-11-05')![6]).toBe('User A');
+    }
+  });
+
   it('one space: the usual columns', async () => {
     const { engine } = data();
     const range = { from: '2026-10-01', to: '2026-10-31' };
@@ -323,6 +335,27 @@ describe('LineCompare', () => {
     expect(container.querySelectorAll('.c-pt.a')).toHaveLength(2);
     expect(screen.getByRole('img').getAttribute('aria-label')).toContain('2025');
     expect(screen.getAllByRole('columnheader').map((h) => h.textContent)).toEqual(['Month', '2026', '2025']);
+  });
+});
+
+describe('print view: print at most once per mount', () => {
+  it('re-renders (new data, new hash) do not print again', async () => {
+    const print = vi.fn();
+    vi.stubGlobal('print', print);
+    const { engine } = data();
+    location.hash = '#/reports/print?range=month';
+    const s = sess();
+    const { rerender } = render(<ReportPrint engine={engine} session={s} />);
+    await waitFor(() => expect(print).toHaveBeenCalledTimes(1));
+    await act(async () => {
+      await engine.record('p', put('tx', 'late', { kind: 'expense', date: '2026-11-20', amount: 100, currency: 'EUR', enteredBy: 'u1' }));
+    });
+    location.hash = '#/reports/print?range=year';
+    await settle();
+    rerender(<ReportPrint engine={engine} session={{ ...s }} />);
+    await new Promise((r) => setTimeout(r, 400));
+    expect(print).toHaveBeenCalledTimes(1);
+    vi.unstubAllGlobals();
   });
 });
 

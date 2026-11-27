@@ -287,11 +287,25 @@
   .txp-table .c-amt { width: 128px; }
   .txp-table .c-space { width: 15%; }
 } }
-/* 700–899: the kit table collapses to cards; keep the description as the card's title row */
+/* 700–899: the kit table collapses to one compact block per row: description, amount and menu on the first
+   line, then type, category, member, space and date side by side with small labels */
 @media (max-width: 899.98px) {
-  .txp-table .k-table td.c-desc::before, .txp-table .k-table td.c-sel::before { display: none; }
-  .txp-table .k-table td.c-desc { padding-bottom: 6px; }
-  .txp-table .k-table tr { padding: 12px 0; }
+  .txp-table .k-table tr { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)) 44px; align-items: center; gap: 6px 14px; padding: 12px 0; }
+  .txp-table .k-table tr:has(> td.c-sel) { grid-template-columns: 44px repeat(6, minmax(0, 1fr)) 44px; }
+  .txp-table .k-table td { width: auto; min-width: 0; padding: 0; }
+  .txp-table .k-table td.c-sel { grid-row: 1 / span 2; }
+  .txp-table .k-table td.c-desc { grid-row: 1; grid-column: 1 / 5; justify-content: flex-start; text-align: left; }
+  .txp-table .k-table tr:has(> td.c-sel) td.c-desc { grid-column: 2 / 6; }
+  .txp-table .k-table tr:has(> td.c-sel) td.c-amt { grid-column: 6 / 8; }
+  .txp-table .k-table td.c-amt { grid-row: 1; grid-column: 5 / 7; justify-content: flex-end; }
+  .txp-table .k-table td.c-act { grid-row: 1; grid-column: -2; justify-content: flex-end; }
+  .txp-table .k-table td.c-type, .txp-table .k-table td.c-cat, .txp-table .k-table td.c-member, .txp-table .k-table td.c-space, .txp-table .k-table td.c-date {
+    grid-row: 2; flex-direction: column; align-items: flex-start; gap: 1px; text-align: left; font-size: 13px;
+  }
+  .txp-table .k-table td.c-type .k-badge { align-self: flex-start; }
+  .txp-table .k-table td::before { max-width: 100%; font-size: 11px; letter-spacing: 0.03em; text-transform: uppercase; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .txp-table .k-table td > * { max-width: 100%; }
+  .txp-table .k-table td.c-desc::before, .txp-table .k-table td.c-sel::before, .txp-table .k-table td.c-amt::before, .txp-table .k-table td.c-act::before { display: none; }
 }
 
 /* row menu */

@@ -13,7 +13,8 @@ function buildSheets(state: SpaceState, periods: Period[], lang: Lang, range?: {
   const prev = getLang();
   setLang(lang);
   try {
-    const name = (id: ID) => state.meta?.members.find((m) => m.userId === id)?.displayName ?? id;
+    // an author who is not (or no longer) a member: a generic label, never the raw user id
+    const name = (id: ID) => state.meta?.members.find((m) => m.userId === id)?.displayName ?? t('rep.member.others');
     const catName = (id?: ID) => (id && state.category[id]?.name) || t('tx.uncategorized');
 
     const currencies = [...new Set([...(state.meta?.currencies ?? []), ...Object.values(state.tx).map((x) => x.currency)])];

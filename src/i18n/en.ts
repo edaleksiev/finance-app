@@ -515,7 +515,6 @@ export const en = {
   'nav.menu': 'Menu',
   'nav.profile': 'Profile',
   'nav.chooseSpace': 'Choose a space',
-  'nav.soon': 'This page arrives in a later update.',
   'scope.label': 'View finances for',
   'scope.all': 'All',
   'chart.other': 'Other',

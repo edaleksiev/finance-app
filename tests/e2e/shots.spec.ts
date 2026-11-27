@@ -16,6 +16,7 @@ const VIEWPORTS = [
   { name: 'desktop-wide', width: 1920, height: 1080 },
   { name: 'ipad-portrait', width: 1024, height: 1366 },
   { name: 'ipad-landscape', width: 1366, height: 1024 },
+  { name: 'tablet-narrow', width: 820, height: 1180 }, // 700–899 band: tables shown as one card per row
   { name: 'iphone', width: 390, height: 844 },
 ];
 /** Extra viewport for the printable report (`reports/print…` routes only): A4 at 96 dpi, screen and print media. */

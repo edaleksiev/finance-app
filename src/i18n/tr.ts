@@ -517,7 +517,6 @@ export const tr: Record<keyof typeof en, string> = {
   'nav.menu': 'Menü',
   'nav.profile': 'Profil',
   'nav.chooseSpace': 'Bir alan seçin',
-  'nav.soon': 'Bu sayfa sonraki bir güncellemede gelecek.',
   'scope.label': 'Görüntülenen finans',
   'scope.all': 'Tümü',
   'chart.other': 'Diğer',
