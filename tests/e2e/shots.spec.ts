@@ -22,6 +22,8 @@ const VIEWPORTS = [
 /** Extra viewport for the printable report (`reports/print…` routes only): A4 at 96 dpi, screen and print media. */
 const A4 = { name: 'a4', width: 794, height: 1123 };
 const isPrintRoute = (r: string) => r.startsWith('reports/print');
+/** Sizes held in the hand: 44 px touch targets apply. */
+const isTouch = (vp: string) => vp === 'iphone' || vp === 'tablet-narrow';
 
 const ROLES = [
   { name: 'admin', seed: 'dev-seed' },
@@ -37,7 +39,11 @@ if (args.length === 0) args.push('dashboard');
  * choice) in a fresh, unseeded page. People and Import are admin-only (members are redirected): admin only.
  */
 const routes = args.filter((r) => !r.startsWith('auth:') && !r.startsWith('ui:'));
-/** `ui:invite` (admin): the invite dialog (Reset password for the seeded member) at desktop and iphone. */
+/**
+ * `ui:invite` (admin): the invite dialog (Reset password for the seeded member) at desktop, tablet-narrow and iphone.
+ * `ui:overlays` (both roles): the More sheet (iphone), the add form as a modal (desktop) and as a sheet (iphone), and a
+ * Transactions row menu (tablet-narrow), each checked for overflow and accessibility while open.
+ */
 const uiStates = args.filter((r) => r.startsWith('ui:'));
 const authRoutes = args.filter((r) => r.startsWith('auth:'));
 const ADMIN_ONLY = new Set(['people', 'import']);
@@ -123,12 +129,14 @@ async function checkNoOverflow(page: Page, label: string): Promise<void> {
 
 
 /**
- * Accessibility spot check (phone and narrow tablet): every visible control is at least 44x44 CSS px, every
- * svg[role=img] has an accessible name, every img has alt. Documented exemptions: inline text links inside running
- * text (a link that shares its parent with other text), and visually hidden (.sr-only) elements.
+ * Accessibility spot check. On touch sizes (phone and narrow tablet) every visible control is at least 44x44 CSS px;
+ * documented exemptions: inline text links inside running text (a link that shares its parent with other text), and
+ * visually hidden (.sr-only) elements. At every size: every svg[role=img] has an accessible name, every img has alt,
+ * every aria-labelledby / aria-describedby points at existing elements with text, and every visible button, link,
+ * dialog and menu item has an accessible name.
  */
-async function checkA11y(page: Page, label: string): Promise<void> {
-  const bad = await page.evaluate(() => {
+async function checkA11y(page: Page, label: string, touch = true): Promise<void> {
+  const bad = await page.evaluate((touch) => {
     const out: string[] = [];
     const name = (el: Element) => {
       const cls = typeof el.className === 'string' ? el.className : el.getAttribute('class') ?? '';
@@ -146,7 +154,7 @@ async function checkA11y(page: Page, label: string): Promise<void> {
       return own && getComputedStyle(el).display === 'inline';
     };
     for (const el of document.querySelectorAll('button, a[href], [role=button], input[type=checkbox], select')) {
-      if (!visible(el) || inlineInText(el)) continue;
+      if (!touch || !visible(el) || inlineInText(el)) continue;
       // a checkbox wrapped in (or tied to) a label is hit through the label
       const target = el.tagName === 'INPUT' ? el.closest('label') ?? el : el;
       const r = target.getBoundingClientRect();
@@ -157,8 +165,31 @@ async function checkA11y(page: Page, label: string): Promise<void> {
       if (!named) out.push(`svg[role=img] without a name: ${name(el)}`);
     }
     for (const el of document.querySelectorAll('img')) if (!el.hasAttribute('alt')) out.push(`img without alt: ${el.getAttribute('src')}`);
+    const refText = (ids: string) =>
+      ids
+        .split(/\s+/)
+        .filter(Boolean)
+        .map((id) => document.getElementById(id))
+        .map((r) => (r ? (r.getAttribute('aria-label') ?? r.textContent ?? '').trim() : null));
+    for (const attr of ['aria-labelledby', 'aria-describedby']) {
+      for (const el of document.querySelectorAll(`[${attr}]`)) {
+        const texts = refText(el.getAttribute(attr) ?? '');
+        if (texts.length === 0 || texts.some((x) => x === null)) out.push(`${attr} points at a missing element: ${name(el)} -> "${el.getAttribute(attr)}"`);
+        else if (texts.every((x) => !x)) out.push(`${attr} points at elements without text: ${name(el)}`);
+      }
+    }
+    const accName = (el: Element) =>
+      el.getAttribute('aria-label')?.trim() ||
+      (el.getAttribute('aria-labelledby') ? refText(el.getAttribute('aria-labelledby')!).join(' ').trim() : '') ||
+      (el.textContent ?? '').trim() ||
+      el.getAttribute('title')?.trim() ||
+      Array.from(el.querySelectorAll('img[alt]')).map((i) => i.getAttribute('alt')).join(' ').trim();
+    for (const el of document.querySelectorAll('button, a[href], [role=button], [role=menuitem], [role=dialog], [role=alertdialog]')) {
+      if (!visible(el)) continue;
+      if (!accName(el)) out.push(`no accessible name: ${name(el)}`);
+    }
     return out;
-  });
+  }, touch);
   if (bad.length > 0) throw new Error(`${label}: accessibility\n  ${bad.slice(0, 15).join('\n  ')}`);
 }
 
@@ -167,7 +198,7 @@ async function shoot(page: Page, vp: { name: string; width: number; height: numb
   await page.setViewportSize({ width: vp.width, height: vp.height });
   await settle(page);
   await checkNoOverflow(page, label);
-  if (vp.name === 'iphone' || vp.name === 'tablet-narrow') await checkA11y(page, label);
+  await checkA11y(page, label, isTouch(vp.name));
   const h = await page.evaluate(() => document.documentElement.scrollHeight);
   if (h > vp.height) {
     await page.setViewportSize({ width: vp.width, height: h });
@@ -236,7 +267,7 @@ async function main(): Promise<void> {
           if (landed !== '#/' + target && !target.startsWith('dashboard')) throw new Error(`${route} ${role.name}: redirected to ${landed}`);
           if (vp.name === 'iphone') await checkTabBarClearance(page, `${route} ${vp.name} ${role.name}`);
           await checkNoOverflow(page, `${route} ${vp.name} ${role.name}`);
-          if (vp.name === 'iphone' || vp.name === 'tablet-narrow') await checkA11y(page, `${route} ${vp.name} ${role.name}`);
+          await checkA11y(page, `${route} ${vp.name} ${role.name}`, isTouch(vp.name));
           const file = `${OUT}/${fileName(route)}-${vp.name}-${role.name}.png`;
           // grow the window to the page height instead of a stitched full-page shot, so fixed and sticky
           // parts (tab bar, sidebar) sit where a user sees them at the end of the page
@@ -251,7 +282,7 @@ async function main(): Promise<void> {
         }
       }
       if (role.name === 'admin' && uiStates.includes('ui:invite')) {
-        for (const vp of VIEWPORTS.filter((v) => v.name === 'desktop' || v.name === 'iphone')) {
+        for (const vp of VIEWPORTS.filter((v) => v.name === 'desktop' || v.name === 'tablet-narrow' || v.name === 'iphone')) {
           await page.setViewportSize({ width: vp.width, height: vp.height });
           await page.evaluate(() => {
             location.hash = '#/people';
@@ -262,11 +293,47 @@ async function main(): Promise<void> {
           const file = `${OUT}/ui-invite-${vp.name}-${role.name}.png`;
           await settle(page);
           await checkNoOverflow(page, `ui:invite ${vp.name}`);
-          if (vp.name === 'iphone') await checkA11y(page, `ui:invite ${vp.name}`);
+          await checkA11y(page, `ui:invite ${vp.name}`, isTouch(vp.name));
           await page.screenshot({ path: file, animations: 'disabled' }); // viewport only: the dialog is fixed
           saved.push(file);
           await page.getByRole('dialog').getByRole('button', { name: 'Done' }).click();
         }
+      }
+      if (uiStates.includes('ui:overlays')) {
+        const vpOf = (n: string) => VIEWPORTS.find((v) => v.name === n)!;
+        const open = async (vpName: string, hash: string, what: string, act: () => Promise<void>, close: () => Promise<void>) => {
+          const vp = vpOf(vpName);
+          await page.setViewportSize({ width: vp.width, height: vp.height });
+          await page.evaluate((h) => {
+            location.hash = h;
+          }, hash);
+          await settle(page);
+          await act();
+          await settle(page);
+          const label = `ui:overlays ${what} ${vp.name} ${role.name}`;
+          await checkNoOverflow(page, label);
+          await checkA11y(page, label, isTouch(vp.name));
+          const file = `${OUT}/ui-${what}-${vp.name}-${role.name}.png`;
+          await page.screenshot({ path: file, animations: 'disabled' }); // viewport only: overlays are fixed
+          saved.push(file);
+          await close();
+          await settle(page);
+        };
+        const esc = () => page.keyboard.press('Escape');
+        await open('iphone', '#/dashboard', 'more-sheet', async () => {
+          await page.getByRole('navigation', { name: 'Tabs' }).getByRole('button', { name: 'More' }).click();
+          await page.getByRole('dialog').waitFor();
+        }, esc);
+        for (const vp of ['desktop', 'iphone']) {
+          await open(vp, '#/transactions?add=1', 'txform', async () => {
+            await page.getByRole('dialog', { name: 'Add transaction' }).waitFor();
+          }, esc);
+        }
+        await open('tablet-narrow', '#/transactions', 'row-menu', async () => {
+          await page.getByRole('button', { name: 'More actions' }).first().click();
+          await page.getByRole('menu').waitFor();
+        }, esc);
+        if (await page.getByRole('dialog').count()) throw new Error(`ui:overlays ${role.name}: an overlay did not close`);
       }
       // the printable report at A4 width: as on screen and as printed (print media, light palette)
       for (const route of routes.filter(isPrintRoute)) {
