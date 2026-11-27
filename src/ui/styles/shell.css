@@ -52,7 +52,7 @@
   background: color-mix(in srgb, var(--bg) 92%, transparent); backdrop-filter: blur(8px); border-bottom: 1px solid var(--line);
 }
 .tb-heading { flex: 1; min-width: 0; }
-.tb-title { font-size: var(--fs-20); font-weight: 700; color: var(--ink); line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tb-title { margin: 0; font-size: var(--fs-20); font-weight: 700; color: var(--ink); line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .tb-date { font-size: var(--fs-12); color: var(--muted); }
 .tb-actions { display: flex; gap: 8px; align-items: center; }
 .scope-picker { display: flex; align-items: center; gap: 8px; font-size: var(--fs-12); color: var(--muted); }

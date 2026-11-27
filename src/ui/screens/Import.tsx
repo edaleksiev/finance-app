@@ -165,9 +165,9 @@ export function Import(p: ScreenCtx) {
   const spaceOpts = [{ id: '', name: t('import.noCounterpart') }, ...names.filter((x) => x.id !== tgt)];
 
   return (
-    <main class="card">
+    <div class="card">
       <p><button type="button" class="link" onClick={() => (history.length > 1 ? history.back() : go('/settings'))}>{t('settings.back')}</button></p>
-      <h1>{t('import.title')}</h1>
+      <h2 class="page-title">{t('import.title')}</h2>
       <p class="note">{t('import.intro')}</p>
 
       <section class="section">
@@ -286,6 +286,6 @@ export function Import(p: ScreenCtx) {
           ) : null}
         </>
       ) : null}
-    </main>
+    </div>
   );
 }

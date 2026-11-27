@@ -39,7 +39,7 @@ describe('TxList', () => {
   it('groups by day newest first within the period and shows names', () => {
     const { engine } = setup();
     view(engine);
-    const heads = screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent);
+    const heads = screen.getAllByRole('heading', { level: 3 }).map((h) => h.textContent);
     expect(heads).toEqual(['2026-11-08', '2026-11-05', '2026-11-02']);
     expect(screen.queryByText('old')).toBeNull();
     expect(screen.getAllByText('Visible to: User A, User B').length).toBe(4);

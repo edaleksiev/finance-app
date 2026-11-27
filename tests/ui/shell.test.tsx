@@ -132,6 +132,51 @@ describe('Shell layout', () => {
   });
 });
 
+describe('Shell accessibility', () => {
+  it('content is the main landmark and the page title is the only h1', () => {
+    shell();
+    expect(screen.getByRole('main').textContent).toContain('content');
+    expect(screen.getAllByRole('main')).toHaveLength(1);
+    const h1 = screen.getAllByRole('heading', { level: 1 });
+    expect(h1.map((h) => h.textContent)).toEqual(['Page']);
+  });
+
+  it('phone: More reports its sheet state; the active tab is the current page', () => {
+    width(390);
+    shell();
+    const tabs = screen.getByRole('navigation', { name: 'Tabs' });
+    const more = within(tabs).getByRole('button', { name: 'More' });
+    expect(more.getAttribute('aria-expanded')).toBe('false');
+    fireEvent.click(more);
+    expect(more.getAttribute('aria-expanded')).toBe('true');
+    expect(within(tabs).getByRole('link', { name: 'Dashboard' }).getAttribute('aria-current')).toBe('page');
+    expect(within(tabs).getByRole('link', { name: 'Transactions' }).getAttribute('aria-current')).toBeNull();
+  });
+
+  it('phone: the More tab is the current page on #/more', () => {
+    width(390);
+    location.hash = '#/more';
+    shell();
+    const tabs = screen.getByRole('navigation', { name: 'Tabs' });
+    expect(within(tabs).getByRole('button', { name: 'More' }).getAttribute('aria-current')).toBe('page');
+  });
+
+  it('tablet: the rail toggle controls the sidebar', () => {
+    width(1024);
+    shell();
+    const id = screen.getByRole('button', { name: 'Menu' }).getAttribute('aria-controls');
+    expect(id).toBeTruthy();
+    expect(document.getElementById(id!)!.classList.contains('sidebar')).toBe(true);
+  });
+
+  it('small labels use the muted token, never a hard-coded grey', () => {
+    const css = readFileSync('src/ui/styles/shell.css', 'utf8').replace(/\s+/g, ' ');
+    expect(css).not.toMatch(/#6f7f94/i);
+    expect(css).toMatch(/\.nav-group-label \{[^}]*color: var\(--muted\)/);
+    expect(css).toMatch(/\.shell \.tab \{[^}]*color: var\(--muted\)/);
+  });
+});
+
 describe('Scope picker', () => {
   const options = () => [...(screen.getByLabelText('View finances for') as HTMLSelectElement).options].map((o) => o.textContent);
 

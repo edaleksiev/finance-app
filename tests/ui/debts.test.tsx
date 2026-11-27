@@ -164,18 +164,19 @@ describe('linked recurring items', () => {
       ],
     });
 
-  it('closing a debt removes its Paid row from the dashboard', async () => {
+  it('closing a debt removes its rows from the dashboard', async () => {
     const { engine, calls } = linked();
     const ctx = { engine, session: session(['s1']) };
-    const d = render(<Dashboard spaceId="s1" {...ctx} />);
-    expect(screen.getByTestId('pending-r1')).toBeTruthy();
+    const d = render(<Dashboard {...ctx} />);
+    expect(screen.getAllByTestId(/^due-d:s1:d1:/).length).toBeGreaterThan(0);
     d.unmount();
     render(<Debts spaceId="s1" {...ctx} debtId="d1" />);
     fireEvent.click(screen.getByRole('button', { name: 'Close debt' }));
     await waitFor(() => expect(calls.length).toBe(1));
     cleanup();
-    render(<Dashboard spaceId="s1" {...ctx} />);
-    expect(screen.queryByTestId('pending-r1')).toBeNull();
+    render(<Dashboard {...ctx} />);
+    expect(screen.queryAllByTestId(/^due-d:s1:d1:/)).toHaveLength(0);
+    expect(screen.queryAllByTestId(/^due-r:s1:r1:/)).toHaveLength(0);
   });
 
   it('a past payment is linked to the open recurring item of its period, once', async () => {
@@ -191,8 +192,9 @@ describe('linked recurring items', () => {
     await waitFor(() => expect(calls.length).toBe(2));
     expect((calls[1].e.data as Record<string, unknown>).recurringId).toBeUndefined();
     cleanup();
-    render(<Dashboard spaceId="s1" engine={engine} session={session(['s1'])} />);
-    expect(screen.queryByTestId('pending-r1')).toBeNull();
+    render(<Dashboard engine={engine} session={session(['s1'])} />);
+    expect(screen.queryAllByTestId(/^due-r:s1:r1:/)).toHaveLength(0);
+    expect(screen.queryByRole('button', { name: 'Paid' })).toBeNull();
   });
 
   it('a payment outside the template periods is not linked', async () => {

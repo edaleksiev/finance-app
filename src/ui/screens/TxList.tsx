@@ -116,8 +116,8 @@ export function TxList(p: ScreenCtx & { spaceId: ID; initialCategory?: ID }) {
   };
 
   return (
-    <main class="card">
-      <h1>{t('tx.title')}</h1>
+    <div class="card">
+      <h2 class="page-title">{t('tx.title')}</h2>
       <PeriodPicker period={per} shift={shift} onShift={setShift} />
 
       <div class="filters">
@@ -185,7 +185,7 @@ export function TxList(p: ScreenCtx & { spaceId: ID; initialCategory?: ID }) {
       {days.length === 0 ? <p class="note">{t('tx.empty')}</p> : null}
       {days.map((d) => (
         <section key={d.date} class="day">
-          <h2>{d.date}</h2>
+          <h3>{d.date}</h3>
           <ul class="list">
             {d.rows.map((r) => {
               const cat = catOf(r.categoryId);
@@ -229,7 +229,7 @@ export function TxList(p: ScreenCtx & { spaceId: ID; initialCategory?: ID }) {
           onClose={() => setEditing(null)}
         />
       ) : null}
-    </main>
+    </div>
   );
 }
 

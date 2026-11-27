@@ -3,7 +3,7 @@
 body { margin: 0; background: var(--bg); color: var(--fg); line-height: 1.45; }
 a { color: var(--blue-text); }
 .card { max-width: 30rem; margin: 0 auto; padding: 1rem; padding-top: max(1rem, env(safe-area-inset-top)); }
-h1 { font-size: 1.4rem; margin: 0.5rem 0 1rem; }
+h1, .page-title { font-size: 1.4rem; margin: 0.5rem 0 1rem; }
 .field { display: block; margin: 0 0 0.9rem; }
 .field label > span { display: block; font-size: 0.9rem; color: var(--muted); margin-bottom: 0.2rem; }
 .field small { display: block; color: var(--muted); margin-top: 0.2rem; }
@@ -43,7 +43,7 @@ button:disabled { opacity: 0.5; cursor: default; }
 .periodbar { justify-content: space-between; margin-top: 0; }
 .filters { display: grid; grid-template-columns: 1fr 1fr; gap: 0.4rem; }
 .filters input { grid-column: 1 / -1; }
-.day h2 { font-size: 0.95rem; color: var(--muted); margin: 1rem 0 0.2rem; }
+.day h3 { font-size: 0.95rem; color: var(--muted); margin: 1rem 0 0.2rem; }
 .txrow { display: flex; gap: 0.5rem; align-items: center; }
 .txrow .pick { width: auto; }
 .rowbtn { display: grid; width: 100%; color: inherit; padding: 0.6rem 0; }

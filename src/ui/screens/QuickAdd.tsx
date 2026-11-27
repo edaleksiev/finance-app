@@ -155,8 +155,8 @@ export function QuickAdd(p: ScreenCtx & { spaceId?: ID }) {
 
   const showCats = mode === 'expense' || mode === 'income' || mode === 'debt';
   return (
-    <main class="card">
-      <h1>{t('add.title')}</h1>
+    <div class="card">
+      <h2 class="page-title">{t('add.title')}</h2>
       <div class="tabs" role="tablist">
         {MODES.map((m) => (
           <button key={m} type="button" role="tab" aria-selected={mode === m} class={mode === m ? '' : 'secondary'} onClick={() => pickMode(m)}>
@@ -250,6 +250,6 @@ export function QuickAdd(p: ScreenCtx & { spaceId?: ID }) {
         </button>
         <a href={`#/s/${encodeURIComponent(sid)}/tx`}>{t('home.list')}</a>
       </div>
-    </main>
+    </div>
   );
 }

@@ -101,8 +101,8 @@ export function Recurring(p: ScreenCtx & { spaceId: ID }) {
   const ended = all.filter(isEnded);
 
   return (
-    <main class="card">
-      <h1>{t('recur.title')}</h1>
+    <div class="card">
+      <h2 class="page-title">{t('recur.title')}</h2>
       <p><a href={`#/s/${encodeURIComponent(p.spaceId)}`}>{t('common.backDash')}</a></p>
       <p class="note">{spaceName(state, p.spaceId)}</p>
       {saver.err ? <p class="error" role="alert">{t('common.saveFailed')}</p> : null}
@@ -183,6 +183,6 @@ export function Recurring(p: ScreenCtx & { spaceId: ID }) {
           {editing ? <button type="button" class="secondary" onClick={reset}>{t('common.cancel')}</button> : null}
         </div>
       </section>
-    </main>
+    </div>
   );
 }

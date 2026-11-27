@@ -7,8 +7,9 @@ import { useNow, type Breakpoint } from '../hooks';
 import { Icon } from '../icons';
 import { changeLang, lock, useApp } from '../store';
 import { ScopePicker } from './ScopePicker';
+import { SIDEBAR_ID } from './Sidebar';
 
-function initials(name: string): string {
+export function initials(name: string): string {
   const parts = name.trim().split(/\s+/).filter(Boolean);
   return ((parts[0]?.[0] ?? '') + (parts.length > 1 ? parts[parts.length - 1][0] : '')).toUpperCase() || '?';
 }
@@ -76,12 +77,12 @@ export function TopBar(p: {
   return (
     <header class="topbar">
       {p.bp === 'tablet' ? (
-        <button type="button" class="k-icon-btn" aria-label={t('nav.menu')} aria-expanded={p.expanded} onClick={p.onToggle}>
+        <button type="button" class="k-icon-btn" aria-label={t('nav.menu')} aria-expanded={p.expanded} aria-controls={SIDEBAR_ID} onClick={p.onToggle}>
           <Icon name="menu" />
         </button>
       ) : null}
       <div class="tb-heading">
-        <div class="tb-title">{p.title}</div>
+        <h1 class="tb-title">{p.title}</h1>
         <div class="tb-date">{date}</div>
       </div>
       {p.actions ? <div class="tb-actions">{p.actions}</div> : null}

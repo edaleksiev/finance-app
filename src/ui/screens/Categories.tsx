@@ -54,8 +54,8 @@ export function Categories(p: ScreenCtx & { spaceId: ID }) {
   const archive = (id: ID) => run(() => engine.record(p.spaceId, { op: 'patch', type: 'category', key: id, data: { archived: true } }).then(() => undefined));
 
   return (
-    <main class="card">
-      <h1>{t('cat.title')}</h1>
+    <div class="card">
+      <h2 class="page-title">{t('cat.title')}</h2>
       <a href={`#/s/${enc(p.spaceId)}`}>{t('cat.back')}</a>
 
       <div class="field">
@@ -152,6 +152,6 @@ export function Categories(p: ScreenCtx & { spaceId: ID }) {
         </div>
         );
       })}
-    </main>
+    </div>
   );
 }

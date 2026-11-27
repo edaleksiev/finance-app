@@ -77,8 +77,8 @@ async function main(): Promise<void> {
     await page.getByRole('button', { name: 'Open the app' }).click();
     await page.waitForURL(/#\/dashboard/); // unlock, setup and join land on the dashboard
     await shot(page, 'admin-dashboard');
-    await page.evaluate(() => { location.hash = '#/spaces'; });
-    await page.getByRole('link', { name: 'Space 1', exact: true }).waitFor();
+    // the dashboard's spaces overview replaced the old space list
+    await page.getByTestId('spaces').getByRole('button', { name: /Space 1/ }).waitFor();
     await shot(page, 'admin-home');
 
     // --- admin: shared space + member invite
@@ -106,7 +106,8 @@ async function main(): Promise<void> {
     await page.getByRole('button', { name: 'Done' }).click();
 
     // --- lock, forget device, shared computer, join as member
-    await page.evaluate(() => { location.hash = '#/spaces'; });
+    await page.evaluate(() => { location.hash = '#/dashboard'; });
+    await page.getByRole('button', { name: 'Profile' }).click();
     await page.getByRole('button', { name: 'Lock' }).click();
     await page.getByRole('button', { name: 'Forget this device' }).click();
     await page.getByRole('button', { name: /Shared or work computer/ }).click();
@@ -120,16 +121,16 @@ async function main(): Promise<void> {
     await page.getByRole('button', { name: 'Continue' }).click();
     await page.waitForURL(/#\/dashboard/);
     await shot(page, 'member-dashboard');
-    await page.evaluate(() => { location.hash = '#/spaces'; });
-    await page.getByText('Signed in as User B').waitFor();
+    await page.locator('.profile-name', { hasText: 'User B' }).waitFor({ state: 'attached' });
     await shot(page, 'member-home');
 
     // --- member sees Space 2 only
-    await page.getByRole('link', { name: 'Space 2', exact: true }).waitFor();
+    await page.getByTestId('spaces').getByRole('button', { name: /Space 2/ }).waitFor();
     assert.equal(await page.getByText('Space 1').count(), 0, 'member must not see the admin personal space');
 
     // --- add an expense in Space 2
-    await page.getByRole('link', { name: 'Add transaction: Space 2' }).click();
+    // dashboard button on wide screens, the tab bar's centre "+" on a phone
+    await page.getByRole('button', { name: 'Add transaction' }).locator('visible=true').first().click();
     // the space was created on People: it has the default categories too
     await page.getByRole('button', { name: /Groceries/ }).waitFor();
     await page.getByLabel('Amount').fill('23,40');
@@ -142,7 +143,8 @@ async function main(): Promise<void> {
     await shot(page, 'tx-list');
 
     // --- Turkish
-    await page.evaluate(() => { location.hash = '#/spaces'; });
+    await page.evaluate(() => { location.hash = '#/dashboard'; });
+    await page.getByRole('button', { name: 'Profile' }).click();
     await page.getByLabel('Language').selectOption('tr');
     await page.getByText('Dil', { exact: true }).waitFor();
     await shot(page, 'turkish');

@@ -116,21 +116,21 @@ export function People() {
 
   if (invite) {
     return (
-      <main class="card">
-        <h1>{t('people.inviteTitle', { name: invite.name })}</h1>
+      <div class="card">
+        <h2 class="page-title">{t('people.inviteTitle', { name: invite.name })}</h2>
         <h2>{t('people.inviteCode')}</h2>
         <CopyBox text={invite.code} />
         <h2>{t('people.inviteSecret')}</h2>
         <CopyBox text={invite.secret} />
         <p class="note">{t('people.inviteNote')}</p>
         <button type="button" onClick={() => setInvite(null)}>{t('people.done')}</button>
-      </main>
+      </div>
     );
   }
 
   return (
-    <main class="card">
-      <h1>{t('people.title')}</h1>
+    <div class="card">
+      <h2 class="page-title">{t('people.title')}</h2>
       <p><a href="#/settings">{t('settings.back')}</a></p>
 
       <section class="section">
@@ -226,6 +226,6 @@ export function People() {
           </div>
         ) : null}
       </section>
-    </main>
+    </div>
   );
 }

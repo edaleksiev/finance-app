@@ -1,8 +1,8 @@
 import type { ComponentChildren } from 'preact';
 
-export function Card(p: { title?: string; subtitle?: string; action?: ComponentChildren; hero?: boolean; class?: string; children?: ComponentChildren }) {
+export function Card(p: { title?: string; subtitle?: string; action?: ComponentChildren; hero?: boolean; class?: string; testId?: string; children?: ComponentChildren }) {
   return (
-    <section class={`k-card${p.hero ? ' hero' : ''}${p.class ? ' ' + p.class : ''}`}>
+    <section class={`k-card${p.hero ? ' hero' : ''}${p.class ? ' ' + p.class : ''}`} data-testid={p.testId}>
       {p.title || p.action ? (
         <header class="k-card-head">
           <div>

@@ -3,29 +3,32 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/preact';
 import { Dashboard } from '../../src/ui/screens/Dashboard';
 import { Categories } from '../../src/ui/screens/Categories';
-import { Overview } from '../../src/ui/screens/Overview';
 import { QuickAdd } from '../../src/ui/screens/QuickAdd';
 import { TxList } from '../../src/ui/screens/TxList';
 import { parseRoute } from '../../src/ui/router';
-import { resetStoreForTests } from '../../src/ui/store';
+import { getState, resetStoreForTests, setScope } from '../../src/ui/store';
 import { setLang } from '../../src/i18n';
+import type { ScreenSession } from '../../src/ui/ctx';
 import { fakeEngine, metaEv, put, session } from './fake';
 
 const members = [{ userId: 'u1', displayName: 'User A' }, { userId: 'u2', displayName: 'User B' }];
 const tx = (id: string, date: string, amount: number, extra: Record<string, unknown> = {}) =>
   put('tx', id, { kind: 'expense', date, amount, currency: 'USD', enteredBy: 'u1', ...extra });
+const eur = (id: string, kind: 'income' | 'expense', date: string, amount: number, extra: Record<string, unknown> = {}) =>
+  put('tx', id, { kind, date, amount, currency: 'EUR', enteredBy: 'u1', ...extra });
 
 beforeEach(() => {
   setLang('en');
   resetStoreForTests();
   location.hash = '';
-  vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-11-10T12:00:00') });
+  vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-11-27T12:00:00') });
 });
 afterEach(() => {
   cleanup();
   vi.useRealTimers();
 });
 
+/** Used by the routing, TxList and Categories tests below. */
 const setup = () =>
   fakeEngine({
     s1: [
@@ -35,79 +38,213 @@ const setup = () =>
       put('tx', 'i1', { kind: 'income', date: '2026-11-01', amount: 100000, currency: 'USD', enteredBy: 'u2' }),
       tx('t1', '2026-11-02', 3000, { categoryId: 'c1' }),
       tx('t2', '2026-11-03', 1000, { categoryId: 'c2' }),
-      put('recurring', 'r1', { name: 'Rent', kind: 'expense', amount: 5000, currency: 'USD', categoryId: 'c1', dayOfMonth: 5, fromPeriod: '2026-11' }),
-      put('recurring', 'r2', { name: 'Loan', kind: 'expense', amount: 2000, currency: 'USD', dayOfMonth: 20, fromPeriod: '2026-11', debtId: 'd1' }),
-      put('debt', 'd1', { name: 'Debt 1', currency: 'USD', total: 20000, installment: 2000, count: 10, firstDue: '2026-10-20', dueDay: 20 }),
     ],
-    s2: [metaEv({ id: 's2', name: 'Space 2', currencies: ['USD', 'EUR'], baseCurrency: 'USD', periodStartDay: 1, members: [members[0]] }), put('tx', 'x1', { kind: 'income', date: '2026-11-01', amount: 7000, currency: 'EUR', enteredBy: 'u1' })],
   });
+
+const A = [members[0]];
+/** Admin with a personal space (pay period from the 26th), a shared space and a two-currency space. */
+const family = () =>
+  fakeEngine({
+    adm: [metaEv({ id: 'adm', name: 'Admin', kind: 'admin', currencies: ['EUR'], baseCurrency: 'EUR', periodStartDay: 1, members: A })],
+    p: [
+      metaEv({ id: 'p', name: 'Personal', currencies: ['EUR'], baseCurrency: 'EUR', periodStartDay: 26, members: A }),
+      put('category', 'rent', { name: 'Rent', icon: 'R', color: '#5c6bc0' }),
+      put('category', 'food', { name: 'Groceries', icon: 'G', color: '#4caf50' }),
+      eur('sal', 'income', '2026-11-26', 300000, { note: 'Salary' }),
+      eur('g1', 'expense', '2026-11-27', 6000, { categoryId: 'food' }),
+      eur('old', 'expense', '2026-10-27', 90000, { categoryId: 'rent', note: 'Rent' }),
+      put('recurring', 'r1', { name: 'Rent', kind: 'expense', amount: 90000, currency: 'EUR', categoryId: 'rent', dayOfMonth: 1, fromPeriod: '2026-11' }),
+      put('debt', 'd1', { name: 'Car loan', currency: 'EUR', total: 600000, installment: 50000, count: 12, firstDue: '2026-12-10', dueDay: 10 }),
+    ],
+    sh: [
+      metaEv({ id: 'sh', name: 'Shared space', kind: 'shared', currencies: ['EUR'], baseCurrency: 'EUR', periodStartDay: 1, members }),
+      eur('c', 'income', '2026-11-02', 40000, { enteredBy: 'u2', note: 'Contribution' }),
+      eur('b', 'expense', '2026-11-05', 15000, { note: 'Big shop' }),
+    ],
+    fx: [
+      metaEv({ id: 'fx', name: 'Second currency', currencies: ['EUR', 'TRY'], baseCurrency: 'EUR', periodStartDay: 26, members: A }),
+      eur('e', 'income', '2026-11-26', 50000),
+      put('tx', 'ty', { kind: 'income', date: '2026-11-26', amount: 100000, currency: 'TRY', enteredBy: 'u1' }),
+      put('tx', 'tx2', { kind: 'expense', date: '2026-11-27', amount: 30000, currency: 'TRY', enteredBy: 'u1', note: 'Market' }),
+    ],
+  });
+const admin = (): ScreenSession => ({ userId: 'u1', displayName: 'User A', keyring: { spaceIds: () => ['adm', 'p', 'sh', 'fx'] }, keyFile: { adminSpaceId: 'adm' } });
+const member = (): ScreenSession => ({ userId: 'u2', displayName: 'User B', keyring: { spaceIds: () => ['sh'] }, keyFile: {} });
+const dash = (engine: ReturnType<typeof fakeEngine>['engine'], s: ScreenSession = admin()) => render(<Dashboard engine={engine} session={s} />);
 
 describe('Dashboard', () => {
-  it('shows balance, forecast, top category, contributions and debts', () => {
-    const { engine } = setup();
-    render(<Dashboard spaceId="s1" engine={engine} session={session(['s1', 's2'])} />);
-    // now 96000 - pending 7000 - 400/day * 20 days = 81000
-    expect(screen.getByText('810,00 USD')).toBeTruthy();
-    expect(screen.getByText('Expected left at period end')).toBeTruthy();
-    const bars = screen.getAllByRole('img');
-    expect(bars[0].getAttribute('aria-label')).toContain('Food');
-    expect(within(screen.getByRole('link', { name: /Food/ })).getByText('Food', { exact: false })).toBeTruthy();
-    expect(screen.getByRole('link', { name: /Food/ }).getAttribute('href')).toBe('#/s/s1/tx?category=c1');
-    expect(screen.getByText('User B')).toBeTruthy();
-    expect(screen.getByText(/Debt 1/)).toBeTruthy();
-    expect(screen.getByText(/10 left/)).toBeTruthy();
-    expect(screen.queryByRole('link', { name: 'Currency' })).toBeNull();
+  it('admin, All: balances per currency, never summed; the larger one leads', () => {
+    const { engine } = family();
+    dash(engine);
+    expect(screen.getByRole('heading', { level: 2, name: 'All spaces' })).toBeTruthy();
+    expect(screen.getByTestId('period').textContent).toBe('November 2026');
+    const hero = screen.getByTestId('hero');
+    // EUR: 3000 - 60 - 900 + 400 - 150 + 500 = 2790; TRY: 1000 - 300 = 700
+    expect(within(hero).getByTestId('hero-primary').textContent).toContain('2.790,00 €');
+    expect(within(hero).getByTestId('hero-chips').textContent).toContain('700,00 ₺');
+    expect(hero.textContent).not.toContain('3.490');
+    expect(hero.textContent).not.toContain('NaN');
   });
 
-  it('the header has a Lock button', () => {
-    const { engine } = setup();
-    render(<Dashboard spaceId="s1" engine={engine} session={session(['s1', 's2'])} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Lock' }));
-    expect(location.hash).toBe('#/lock');
+  it('stat cards: period income, expenses, savings and remaining loans in the chosen currency', () => {
+    const { engine } = family();
+    dash(engine);
+    const stats = screen.getByTestId('stats');
+    // November 2026 in EUR: income 3000 + 400 + 500, expenses 60 + 150
+    expect(within(stats).getByTestId('stat-income').textContent).toContain('3.900,00 €');
+    expect(within(stats).getByTestId('stat-expense').textContent).toContain('210,00 €');
+    expect(within(stats).getByTestId('stat-savings').textContent).toContain('3.690,00 €');
+    expect(within(stats).getByTestId('stat-loans').textContent).toContain('6.000,00 €');
+    fireEvent.click(screen.getByRole('radio', { name: 'TRY' }));
+    expect(within(stats).getByTestId('stat-income').textContent).toContain('1.000,00 ₺');
+    expect(within(stats).getByTestId('stat-expense').textContent).toContain('300,00 ₺');
+    expect(within(stats).getByTestId('stat-loans').textContent).toContain('0,00 ₺');
   });
 
-  it('no forecast for a past period', () => {
-    const { engine } = setup();
-    render(<Dashboard spaceId="s1" engine={engine} session={session(['s1'])} />);
-    fireEvent.click(screen.getByLabelText('Previous period'));
-    expect(screen.queryByText('Expected left at period end')).toBeNull();
+  it('one space: its pay period, no currency switcher', () => {
+    const { engine } = family();
+    setScope({ kind: 'space', spaceId: 'p' });
+    dash(engine);
+    expect(screen.getByRole('heading', { level: 2, name: 'Personal' })).toBeTruthy();
+    expect(screen.getByTestId('period').textContent).toBe('26 Nov – 25 Dec · pay period');
+    expect(screen.queryByRole('radiogroup', { name: 'Figures in' })).toBeNull();
+    // period 26 Nov – 25 Dec: the October rent is outside
+    expect(screen.getByTestId('stat-expense').textContent).toContain('60,00 €');
   });
 
-  it('links to the currency screen with more than one currency', () => {
-    const { engine } = setup();
-    render(<Dashboard spaceId="s2" engine={engine} session={session(['s1', 's2'])} />);
-    expect(screen.getByRole('link', { name: 'Currency' }).getAttribute('href')).toBe('#/s/s2/currency');
+  it('spaces overview: one row per held space with members and base-currency balance; a row sets the scope', () => {
+    const { engine } = family();
+    dash(engine);
+    const box = screen.getByTestId('spaces');
+    const rows = within(box).getAllByRole('button');
+    expect(rows.map((r) => r.getAttribute('data-space'))).toEqual(['p', 'sh', 'fx']);
+    expect(within(box).queryByText('Admin')).toBeNull();
+    expect(rows[1].textContent).toContain('UA');
+    expect(rows[1].textContent).toContain('UB');
+    expect(rows[1].textContent).toContain('250,00 €');
+    fireEvent.click(rows[1]);
+    expect(getState().scope).toEqual({ kind: 'space', spaceId: 'sh' });
   });
 
-  it('Paid records the right event once, then the item disappears', async () => {
-    const { engine, calls } = setup();
-    render(<Dashboard spaceId="s1" engine={engine} session={session(['s1'])} />);
-    const row = screen.getByTestId('pending-r2');
-    const btn = within(row).getByRole('button', { name: 'Paid' });
+  it('member, All: only the spaces the member holds', () => {
+    const { engine } = family();
+    dash(engine, member());
+    expect(screen.getByRole('heading', { level: 2, name: 'Shared space' })).toBeTruthy();
+    const rows = within(screen.getByTestId('spaces')).getAllByRole('button');
+    expect(rows.map((r) => r.getAttribute('data-space'))).toEqual(['sh']);
+    expect(screen.queryByText('Personal')).toBeNull();
+    expect(screen.queryByText('Car loan')).toBeNull();
+    expect(screen.getByTestId('hero-primary').textContent).toContain('250,00 €');
+  });
+
+  it('upcoming: overdue badge, Paid for recurring, a link for installments', () => {
+    const { engine } = family();
+    dash(engine);
+    const up = screen.getByTestId('upcoming');
+    const overdue = within(up).getByTestId('due-r:p:r1:2026-11');
+    expect(within(overdue).getByText('Overdue')).toBeTruthy();
+    expect(within(overdue).getByRole('button', { name: 'Paid' })).toBeTruthy();
+    const next = within(up).getByTestId('due-r:p:r1:2026-12');
+    expect(within(next).queryByText('Overdue')).toBeNull();
+    const loan = within(up).getByTestId('due-d:p:d1:2026-12-10');
+    expect(within(loan).queryByRole('button', { name: 'Paid' })).toBeNull();
+    expect(within(loan).getByRole('link').getAttribute('href')).toBe('#/s/p/debts?id=d1');
+  });
+
+  it('Paid records the same event as before, once; the item then disappears', async () => {
+    const { engine, calls } = family();
+    dash(engine);
+    const btn = within(screen.getByTestId('due-r:p:r1:2026-12')).getByRole('button', { name: 'Paid' });
     fireEvent.click(btn);
     fireEvent.click(btn);
     await waitFor(() => expect(calls.length).toBe(1));
-    expect(calls[0].spaceId).toBe('s1');
+    expect(calls[0].spaceId).toBe('p');
     expect(calls[0].e).toMatchObject({
       op: 'put',
       type: 'tx',
-      data: { kind: 'expense', date: '2026-11-20', amount: 2000, currency: 'USD', debtId: 'd1', note: 'Loan', recurringId: 'r2', recurringPeriod: '2026-11', enteredBy: 'u1' },
+      data: { kind: 'expense', date: '2026-12-01', amount: 90000, currency: 'EUR', categoryId: 'rent', note: 'Rent', recurringId: 'r1', recurringPeriod: '2026-12', enteredBy: 'u1' },
     });
-    await waitFor(() => expect(screen.queryByTestId('pending-r2')).toBeNull());
+    expect((calls[0].e.data as Record<string, unknown>).debtId).toBeUndefined();
+    await waitFor(() => expect(screen.queryByTestId('due-r:p:r1:2026-12')).toBeNull());
   });
 
-  it('Paid uses today when the due date has passed; failure shows an error and can retry', async () => {
-    const { engine, calls, failAttempts } = setup();
+  it('Paid on an overdue item uses today; a failure shows an error and can be retried', async () => {
+    const { engine, calls, failAttempts } = family();
     failAttempts(1);
-    render(<Dashboard spaceId="s1" engine={engine} session={session(['s1'])} />);
-    const btn = () => within(screen.getByTestId('pending-r1')).getByRole('button', { name: 'Paid' });
+    dash(engine);
+    const btn = () => within(screen.getByTestId('due-r:p:r1:2026-11')).getByRole('button', { name: 'Paid' });
     fireEvent.click(btn());
     expect(await screen.findByRole('alert')).toBeTruthy();
     fireEvent.click(btn());
     await waitFor(() => expect(calls.length).toBe(1));
-    expect((calls[0].e.data as Record<string, unknown>).date).toBe('2026-11-10');
-    expect((calls[0].e.data as Record<string, unknown>).categoryId).toBe('c1');
-    expect((calls[0].e.data as Record<string, unknown>).debtId).toBeUndefined();
+    expect(calls[0].e.data).toMatchObject({ date: '2026-11-27', recurringId: 'r1', recurringPeriod: '2026-11', note: 'Rent' });
+  });
+
+  it('recent transactions: newest first, at most 8, space names only in All', () => {
+    const { engine } = family();
+    const { unmount } = dash(engine);
+    const rows = within(screen.getByTestId('recent')).getAllByTestId(/^recent-/);
+    expect(rows).toHaveLength(8);
+    expect(rows[0].textContent).toMatch(/Groceries|Market/);
+    expect(rows.find((r) => r.getAttribute('data-testid') === 'recent-sal')!.textContent).toContain('Salary');
+    expect(rows.find((r) => r.getAttribute('data-testid') === 'recent-sal')!.textContent).toContain('Personal');
+    expect(rows.find((r) => r.getAttribute('data-testid') === 'recent-sal')!.textContent).toContain('+3.000,00 €');
+    expect(rows.find((r) => r.getAttribute('data-testid') === 'recent-g1')!.textContent).toContain('-60,00 €');
+    expect(within(screen.getByTestId('recent')).getByRole('link', { name: 'View all' }).getAttribute('href')).toBe('#/transactions');
+    unmount();
+    setScope({ kind: 'space', spaceId: 'p' });
+    dash(engine);
+    const one = within(screen.getByTestId('recent')).getAllByTestId(/^recent-/);
+    expect(one).toHaveLength(3);
+    expect(one.some((r) => r.textContent!.includes('Personal'))).toBe(false);
+  });
+
+  it('chart switcher and expense breakdown', () => {
+    const { engine } = family();
+    dash(engine);
+    const chart = screen.getByTestId('chart');
+    expect(within(chart).getByRole('radio', { name: 'This period' }).getAttribute('aria-checked')).toBe('true');
+    fireEvent.click(within(chart).getByRole('radio', { name: 'This year' }));
+    expect(within(chart).getByRole('radio', { name: 'This year' }).getAttribute('aria-checked')).toBe('true');
+    expect(within(chart).getAllByRole('row').length).toBe(1 + 11); // header + Jan..Nov
+    fireEvent.click(within(chart).getByRole('radio', { name: 'Last 8 weeks' }));
+    expect(within(chart).getAllByRole('row').length).toBe(1 + 8);
+    expect(screen.getByTestId('breakdown').textContent).toContain('Groceries');
+  });
+
+  it('an empty vault renders every card with zeros and empty states', () => {
+    const { engine } = fakeEngine({
+      adm: [metaEv({ id: 'adm', name: 'Admin', kind: 'admin', currencies: ['EUR'], baseCurrency: 'EUR', periodStartDay: 1, members: A })],
+      p: [metaEv({ id: 'p', name: 'Personal', currencies: ['EUR'], baseCurrency: 'EUR', periodStartDay: 26, members: A })],
+    });
+    dash(engine, { ...admin(), keyring: { spaceIds: () => ['adm', 'p'] } });
+    expect(screen.getByTestId('hero-primary').textContent).toContain('0,00 €');
+    for (const k of ['income', 'expense', 'savings', 'loans']) expect(screen.getByTestId(`stat-${k}`).textContent).toContain('0,00 €');
+    expect(screen.getByText('Nothing due in the next 30 days.')).toBeTruthy();
+    expect(screen.getByText('No transactions yet.')).toBeTruthy();
+    expect(screen.getAllByText('No data for this period').length).toBe(2);
+    expect(document.body.textContent).not.toContain('NaN');
+  });
+
+  it('no spaces at all: still renders without errors', () => {
+    const { engine } = fakeEngine({});
+    dash(engine, { userId: 'u9', keyring: { spaceIds: () => [] }, keyFile: {} });
+    expect(screen.getByTestId('hero-primary').textContent).toContain('0,00 €');
+    expect(document.body.textContent).not.toContain('NaN');
+  });
+
+  it('Add transaction opens the add form of the scope space, or asks which space in All', () => {
+    const { engine } = family();
+    const { unmount } = dash(engine);
+    fireEvent.click(screen.getByRole('button', { name: 'Add transaction' }));
+    const dlg = screen.getByRole('dialog', { name: 'Choose a space' });
+    fireEvent.click(within(dlg).getByRole('button', { name: 'Shared space' }));
+    expect(location.hash).toBe('#/s/sh/add');
+    unmount();
+    setScope({ kind: 'space', spaceId: 'p' });
+    dash(engine);
+    fireEvent.click(screen.getByRole('button', { name: 'Add transaction' }));
+    expect(location.hash).toBe('#/s/p/add');
   });
 });
 
@@ -120,27 +257,6 @@ describe('routing and tx filter', () => {
     const { engine } = setup();
     render(<TxList spaceId="s1" engine={engine} session={session(['s1'])} initialCategory="c2" />);
     expect(screen.getAllByTestId(/^tx-/).length).toBe(1);
-  });
-});
-
-describe('Overview', () => {
-  it('redirects members to their first space', async () => {
-    const { engine } = setup();
-    const member = { userId: 'u2', keyring: { spaceIds: () => ['s1', 's2'] }, keyFile: {} };
-    render(<Overview engine={engine} session={member} />);
-    await waitFor(() => expect(location.hash).toBe('#/s/s1'));
-    expect(screen.queryByRole('heading', { level: 1 })).toBeNull();
-  });
-
-  it('shows one card per space and total remaining debt for the admin', () => {
-    const { engine } = setup();
-    render(<Overview engine={engine} session={session(['adm', 's1', 's2'])} />);
-    expect(screen.getByRole('heading', { name: 'Space 1' })).toBeTruthy();
-    expect(screen.getByRole('heading', { name: 'Space 2' })).toBeTruthy();
-    expect(screen.getByTestId('ov-s1').textContent).toContain('960,00 USD');
-    expect(screen.getByTestId('ov-s1').textContent).toContain('40,00 USD');
-    expect(screen.getByTestId('ov-s2').textContent).toContain('70,00 €');
-    expect(screen.getByTestId('ov-debt').textContent).toContain('200,00 USD');
   });
 });
 

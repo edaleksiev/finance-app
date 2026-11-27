@@ -113,8 +113,8 @@ function DebtList(p: { ctx: C; spaceId: ID; state: SpaceState; base: string }) {
 
   const debts = Object.values(state.debt).sort((a, b) => Number(!!a.closed) - Number(!!b.closed) || a.name.localeCompare(b.name));
   return (
-    <main class="card">
-      <h1>{t('debt.title')}</h1>
+    <div class="card">
+      <h2 class="page-title">{t('debt.title')}</h2>
       <p><a href={p.base}>{t('common.backDash')}</a></p>
       <p class="note">{spaceName(state, p.spaceId)}</p>
       {debts.length === 0 ? <p class="note">{t('debt.none')}</p> : null}
@@ -190,7 +190,7 @@ function DebtList(p: { ctx: C; spaceId: ID; state: SpaceState; base: string }) {
           {t('debt.create')}
         </button>
       </section>
-    </main>
+    </div>
   );
 }
 
@@ -207,10 +207,10 @@ function DebtDetail(p: { ctx: C; spaceId: ID; state: SpaceState; debtId: ID; bas
   const fmt = (v: number, c: string) => formatAmount(v, c, numberFormat);
   if (!debt)
     return (
-      <main class="card">
+      <div class="card">
         <p class="note">{t('debt.notFound')}</p>
         <a href={`${p.base}/debts`}>{t('debt.allDebts')}</a>
-      </main>
+      </div>
     );
   const pr = debtProgress(state, debt.id, today);
   const minor = parseAmount(amount);
@@ -240,8 +240,8 @@ function DebtDetail(p: { ctx: C; spaceId: ID; state: SpaceState; debtId: ID; bas
   const close = () => saver.run(() => engine.record(p.spaceId, { op: 'patch', type: 'debt', key: debt.id, data: { closed: true } }).then(() => undefined));
 
   return (
-    <main class="card">
-      <h1>{debt.name}</h1>
+    <div class="card">
+      <h2 class="page-title">{debt.name}</h2>
       <p><a href={`${p.base}/debts`}>{t('debt.allDebts')}</a></p>
       {debt.closed ? <p class="note">({t('debt.closedTag')})</p> : null}
       <Progress label={debt.name} value={pr.paidAmount} max={debt.total} />
@@ -291,6 +291,6 @@ function DebtDetail(p: { ctx: C; spaceId: ID; state: SpaceState; debtId: ID; bas
       {!debt.closed ? (
         <button type="button" class="secondary" disabled={saver.busy} onClick={() => void close()}>{t('debt.close')}</button>
       ) : null}
-    </main>
+    </div>
   );
 }

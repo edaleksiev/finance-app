@@ -10,12 +10,10 @@ import { userSpaceIds } from './ctx';
 import { Categories } from './screens/Categories';
 import { Currency } from './screens/Currency';
 import { Dashboard } from './screens/Dashboard';
-import { Overview } from './screens/Overview';
 import { People } from './screens/People';
 import { Settings } from './screens/Settings';
 import { go, useRoute } from './router';
-import { useApp } from './store';
-import { Home } from './screens/Home';
+import { setScope, useApp } from './store';
 import { Debts } from './screens/Debts';
 import { Import } from './screens/Import';
 import { Join } from './screens/Join';
@@ -70,18 +68,26 @@ export function App() {
   const route = useRoute();
   const signedIn = !!app.session;
   const locked = !signedIn && !OPEN.has(route.name);
-  const rootLike = signedIn && route.name === 'home';
+  // old entry points (space switcher, admin overview, per-space dashboard) now all land on the dashboard
+  const rootLike = signedIn && (route.name === 'home' || route.name === 'spaces' || route.name === 'overview' || (route.name === 'dashboard' && !!route.params.spaceId));
   const admin = app.session?.role === 'admin';
   const leave = signedIn && OPEN.has(route.name) && !(app.onboarding && route.name === 'setup');
+
+  const spaceOk = !!app.session && userSpaceIds(app.session).includes(route.params.spaceId ?? '');
+  // a per-space page of a space the user does not hold (or an unknown route) goes to the dashboard
+  const strayed = signedIn && !!route.params.spaceId && route.name !== 'dashboard' && !spaceOk;
+
+  useEffect(() => {
+    if (route.name === 'dashboard' && route.params.spaceId && spaceOk) setScope({ kind: 'space', spaceId: route.params.spaceId });
+  }, [route.name, route.params.spaceId, spaceOk]);
 
   useEffect(() => {
     if (locked && app.configured) go('/lock');
     else if (signedIn && (route.name === 'people' || route.name === 'import') && !admin) go('/');
-    else if (leave || rootLike) go('/dashboard');
-  }, [locked, leave, rootLike, app.configured, signedIn, route.name, admin]);
+    else if (leave || rootLike || strayed) go('/dashboard');
+  }, [locked, leave, rootLike, strayed, app.configured, signedIn, route.name, admin]);
 
-  const spaceOk = !!app.session && userSpaceIds(app.session).includes(route.params.spaceId ?? '');
-  // top-level pages show the scope's space until the multi-space views land (scope "All" → first held space)
+  // Transactions shows the scope's space until the multi-space view lands (scope "All" → first held space)
   const scoped = app.session ? resolveScope(app.scope, app.session).spaceIds[0] : undefined;
   let body;
   let shell = signedIn && !leave;
@@ -90,8 +96,8 @@ export function App() {
   else if (locked || route.name === 'lock') body = <Lock />;
   else if (route.name === 'setup') body = <Setup />;
   else if (route.name === 'join') body = <Join />;
-  else if (route.name === 'dashboard' && !route.params.spaceId) body = scoped ? <Dashboard key={scoped} spaceId={scoped} /> : <Home />;
-  else if (route.name === 'transactions') body = scoped ? <TxList key={scoped} spaceId={scoped} /> : <Home />;
+  else if (route.name === 'dashboard' && !route.params.spaceId) body = <Dashboard />;
+  else if (route.name === 'transactions') body = scoped ? <TxList key={scoped} spaceId={scoped} /> : <Empty icon="transactions" text={t('home.noSpaces')} />;
   else if (route.name === 'calendar') body = <Soon icon="calendar" />;
   else if (route.name === 'reports') body = <Soon icon="reports" />;
   else if (route.name === 'reportsPrint') {
@@ -100,7 +106,6 @@ export function App() {
   } else if (route.name === 'more') body = <MorePage />;
   else if (route.name === 'add' && spaceOk) body = <QuickAdd spaceId={route.params.spaceId} />;
   else if (route.name === 'tx' && spaceOk) body = <TxList key={route.params.spaceId} spaceId={route.params.spaceId} initialCategory={route.query.category} />;
-  else if (route.name === 'dashboard' && spaceOk) body = <Dashboard key={route.params.spaceId} spaceId={route.params.spaceId} />;
   else if (route.name === 'categories' && spaceOk) body = <Categories key={route.params.spaceId} spaceId={route.params.spaceId} />;
   else if (route.name === 'debts' && spaceOk) body = <Debts key={route.params.spaceId + (route.query.id ?? '')} spaceId={route.params.spaceId} debtId={route.query.id} />;
   else if (route.name === 'recurring' && spaceOk) body = <Recurring key={route.params.spaceId} spaceId={route.params.spaceId} />;
@@ -108,9 +113,7 @@ export function App() {
   else if (route.name === 'settings') body = <Settings />;
   else if (route.name === 'people') body = admin ? <People /> : null; // members are redirected by the effect
   else if (route.name === 'import') body = admin ? <Import /> : null;
-  else if (route.name === 'overview') body = <Overview />;
-  else if (rootLike) body = null; // redirecting to the dashboard
-  else body = <Home />; // space switcher
+  else body = null; // redirecting to the dashboard (old entry points, unknown routes, spaces the user does not hold)
   if (locked || route.name === 'lock' || route.name === 'setup' || route.name === 'join' || body === null) shell = false;
 
   const notices = (

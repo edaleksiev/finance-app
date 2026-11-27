@@ -105,11 +105,11 @@ export function Settings() {
   // a failed wipe leaves nothing else to do here: report it and let the user lock
   if (wipeFailed) {
     return (
-      <main class="card">
-        <h1>{t('settings.wipe')}</h1>
+      <div class="card">
+        <h2 class="page-title">{t('settings.wipe')}</h2>
         <p class="error" role="alert">{t('settings.wipeFailed', { steps: wipeFailed.join(', ') })}</p>
         <button type="button" onClick={() => app.lock()}>{t('settings.wipeLockNow')}</button>
-      </main>
+      </div>
     );
   }
 
@@ -263,8 +263,8 @@ export function Settings() {
   }
 
   return (
-    <main class="card">
-      <h1>{t('settings.title')}</h1>
+    <div class="card">
+      <h2 class="page-title">{t('settings.title')}</h2>
       <p><button type="button" class="link" onClick={() => history.length > 1 ? history.back() : go('/')}>{t('settings.back')}</button></p>
 
       {days !== null && days <= TOKEN_WARN_DAYS ? (
@@ -448,6 +448,6 @@ export function Settings() {
           <button type="button" class="secondary" onClick={() => setConfirm('wipe')}>{t('settings.wipe')}</button>
         )}
       </section>
-    </main>
+    </div>
   );
 }

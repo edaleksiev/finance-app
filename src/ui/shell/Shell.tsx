@@ -42,10 +42,10 @@ export function Shell(p: ScreenCtx & { title: string; actions?: ComponentChildre
       {bp !== 'phone' ? <Sidebar groups={groups} rail={bp === 'tablet' && !railOpen} onChoose={setChoice} /> : null}
       <div class="shell-body">
         <TopBar title={p.title} actions={p.actions} bp={bp} expanded={railOpen} onToggle={() => setRailOpen(!railOpen)} session={ctx.session} engine={ctx.engine} />
-        <div class="shell-main">{p.children}</div>
+        <main class="shell-main" id="main-content">{p.children}</main>
       </div>
       {bp === 'phone' ? (
-        <BottomTabs groups={groups} moreActive={more || route.name === 'more'} onAdd={add} onMore={() => setMore(true)} onChoose={setChoice} />
+        <BottomTabs groups={groups} moreOpen={more} moreCurrent={route.name === 'more'} onAdd={add} onMore={() => setMore(true)} onChoose={setChoice} />
       ) : null}
       <MoreSheet open={more} onClose={() => setMore(false)} groups={groups} onChoose={setChoice} />
       <SpaceChooser phone={bp === 'phone'} choice={choice} engine={ctx.engine} onClose={() => setChoice(null)} />

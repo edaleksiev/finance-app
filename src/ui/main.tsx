@@ -6,6 +6,7 @@ import './styles/tokens.css';
 import './styles/base.css';
 import './styles/kit.css';
 import './styles/shell.css';
+import './styles/screens.css';
 
 void initTheme();
 render(<App />, document.getElementById('app')!);

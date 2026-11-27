@@ -56,8 +56,8 @@ export function Currency(p: ScreenCtx & { spaceId: ID }) {
   );
 
   return (
-    <main class="card">
-      <h1>{t('fx.title')}</h1>
+    <div class="card">
+      <h2 class="page-title">{t('fx.title')}</h2>
       <p><a href={`#/s/${enc(p.spaceId)}`}>{t('common.backDash')}</a></p>
       <p class="note">{spaceName(state, p.spaceId)}</p>
       <PeriodPicker period={per} shift={shift} onShift={setShift} />
@@ -132,6 +132,6 @@ export function Currency(p: ScreenCtx & { spaceId: ID }) {
           </div>
         ) : null}
       </section>
-    </main>
+    </div>
   );
 }

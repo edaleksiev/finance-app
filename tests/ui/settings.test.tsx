@@ -64,7 +64,7 @@ describe('people access', () => {
     await waitFor(() => expect(location.hash).not.toBe('#/people'));
     expect(screen.queryByRole('heading', { name: 'People' })).toBeNull();
     location.hash = '#/settings';
-    expect(await screen.findByRole('heading', { name: 'Settings' })).toBeTruthy();
+    expect(await screen.findByRole('heading', { level: 2, name: 'Settings' })).toBeTruthy();
     expect(screen.queryByText('People and spaces')).toBeNull();
   });
 
@@ -112,6 +112,29 @@ describe('people access', () => {
     const names = Object.values(getState().engine!.state(id).category).map((c) => c.name);
     expect(names).toContain('Groceries');
     expect(names).toContain('Uncategorized');
+  });
+});
+
+describe('dashboard routes', () => {
+  it('#/s/:id opens the dashboard scoped to that space; old entry points land on the dashboard', async () => {
+    const personal = admin.keyring.spaceIds().find((i) => i !== admin.keyFile.adminSpaceId)!;
+    await open(admin, `#/s/${personal}`);
+    await waitFor(() => expect(location.hash).toBe('#/dashboard'));
+    expect(getState().scope).toEqual({ kind: 'space', spaceId: personal });
+    expect(await screen.findByRole('heading', { level: 2, name: 'Space 1' })).toBeTruthy();
+    for (const h of ['#/spaces', '#/overview', '#/s/not-mine/tx']) {
+      location.hash = h;
+      await waitFor(() => expect(location.hash).toBe('#/dashboard'));
+    }
+  });
+
+  it('a member cannot scope the dashboard to a space they do not hold', async () => {
+    const personal = admin.keyring.spaceIds().find((i) => i !== admin.keyFile.adminSpaceId)!;
+    const inv = await createInvite(admin, { displayName: 'User C', spaceIds: [] });
+    const m = (await acceptInvite(inv.code, inv.secret, 'member password 1', () => remote)).session;
+    await open(m, `#/s/${personal}`);
+    await waitFor(() => expect(location.hash).toBe('#/dashboard'));
+    expect(getState().scope).toEqual({ kind: 'all' });
   });
 });
 
@@ -201,7 +224,7 @@ describe('settings', () => {
     chooseMode('trusted');
     await deviceCache()!.set(LAST_BACKUP_KEY, new Date().toISOString().slice(0, 10));
     await open(admin, '#/settings');
-    await screen.findByRole('heading', { name: 'Settings' });
+    await screen.findByRole('heading', { level: 2, name: 'Settings' });
     await new Promise((r) => setTimeout(r, 30));
     expect(screen.queryByText(/more than a month old/)).toBeNull();
   });

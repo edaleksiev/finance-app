@@ -7,6 +7,7 @@ import { newId } from '../core/ids';
 import type { Currency, Minor } from '../core/money';
 import { addDays, periodDays, periodOf, shiftPeriod, todayISO, type Period } from '../core/period';
 import { defaultCategories } from '../domain/defaults';
+import { pendingRecurring } from '../domain/recurring';
 import type { ID } from '../domain/types';
 import { MemoryCache } from '../storage/cache';
 import { SyncEngine } from '../sync/engine';
@@ -52,7 +53,10 @@ function engineFor(s: Session): SyncEngine {
   return new SyncEngine({ remote: s.remote, cache: new MemoryCache(), keyring: s.keyring, deviceId: s.deviceId, userId: s.userId, mode: 'trusted' });
 }
 
-async function tx(eng: SyncEngine, spaceId: ID, by: ID, d: { kind: 'expense' | 'income'; date: string; amount: Minor; currency: Currency; categoryId?: ID; note?: string; debtId?: ID }) {
+async function tx(
+  eng: SyncEngine, spaceId: ID, by: ID,
+  d: { kind: 'expense' | 'income'; date: string; amount: Minor; currency: Currency; categoryId?: ID; note?: string; debtId?: ID; recurringId?: ID; recurringPeriod?: string },
+) {
   await eng.record(spaceId, { op: 'put', type: 'tx', key: newId(), data: { ...d, enteredBy: by } });
 }
 
@@ -98,9 +102,12 @@ export async function runDevSeed(role: 'admin' | 'member'): Promise<void> {
   });
 
   const from = p26[0].key;
-  await a.record(personal, { op: 'put', type: 'recurring', key: newId(), data: { name: 'Rent', kind: 'expense', amount: eur(900), currency: 'EUR', categoryId: pc['Rent'], dayOfMonth: 1, fromPeriod: from } });
-  await a.record(personal, { op: 'put', type: 'recurring', key: newId(), data: { name: 'Salary', kind: 'income', amount: eur(3000), currency: 'EUR', dayOfMonth: 26, fromPeriod: from } });
-  await a.record(shared, { op: 'put', type: 'recurring', key: newId(), data: { name: 'Internet', kind: 'expense', amount: eur(40), currency: 'EUR', categoryId: sc['Bills'], dayOfMonth: 15, fromPeriod: p1[0].key } });
+  const recId: Record<string, ID> = { Rent: newId(), Salary: newId(), Internet: newId() };
+  await a.record(personal, { op: 'put', type: 'recurring', key: recId.Rent, data: { name: 'Rent', kind: 'expense', amount: eur(900), currency: 'EUR', categoryId: pc['Rent'], dayOfMonth: 1, fromPeriod: from } });
+  await a.record(personal, { op: 'put', type: 'recurring', key: recId.Salary, data: { name: 'Salary', kind: 'income', amount: eur(3000), currency: 'EUR', dayOfMonth: 26, fromPeriod: from } });
+  await a.record(shared, { op: 'put', type: 'recurring', key: recId.Internet, data: { name: 'Internet', kind: 'expense', amount: eur(40), currency: 'EUR', categoryId: sc['Bills'], dayOfMonth: 15, fromPeriod: p1[0].key } });
+  /** Due date of a recurring template in a period. */
+  const dueOf = (spaceId: ID, name: string, p: Period) => pendingRecurring(a.state(spaceId), p).find((r) => r.rec.id === recId[name])!.dueDate;
 
   // Personal: 3 periods × 8 = 24
   const personalPlan: [number, 'expense' | 'income', number, string, string][] = [
@@ -113,10 +120,16 @@ export async function runDevSeed(role: 'admin' | 'member'): Promise<void> {
     [0.75, 'expense', 30, 'Transport', 'Fuel'],
     [0.9, 'expense', 120, 'Bills', 'Electricity'],
   ];
+  // Salary and rent are paid through their recurring templates (linked, on the due date); in the current
+  // period only once that date has come, so the dashboard shows them as upcoming until then.
   for (const [i, p] of p26.entries()) {
     for (const [f, kind, amt, cat, note] of personalPlan) {
+      const linked = note === 'Salary' || note === 'Rent';
+      const due = linked ? dueOf(personal, note, p) : '';
+      if (linked && due > today) continue;
       await tx(a, personal, admin.userId, {
-        kind, date: at(p, f, today), amount: eur(amt + (cat === 'Groceries' ? i * 10 : 0)), currency: 'EUR', note,
+        kind, date: linked ? due : at(p, f, today), amount: eur(amt + (cat === 'Groceries' ? i * 10 : 0)), currency: 'EUR', note,
+        ...(linked ? { recurringId: recId[note], recurringPeriod: p.key } : {}),
         ...(kind === 'expense' ? { categoryId: pc[cat] } : {}),
         ...(note === 'Car loan' ? { debtId: carLoan } : {}),
       });
@@ -136,7 +149,13 @@ export async function runDevSeed(role: 'admin' | 'member'): Promise<void> {
   // Shared space, admin part: 3 periods × 4 = 12, plus a transfer from Personal each period
   for (const [i, p] of p1.entries()) {
     await tx(a, shared, admin.userId, { kind: 'expense', date: at(p, 0.1, today), amount: eur(150 + i * 10), currency: 'EUR', categoryId: sc['Groceries'], note: 'Big shop' });
-    await tx(a, shared, admin.userId, { kind: 'expense', date: at(p, 0.4, today), amount: eur(40), currency: 'EUR', categoryId: sc['Bills'], note: 'Internet' });
+    // Internet: paid in the earlier periods; the current one is left open (shows as overdue once its day has passed)
+    if (i < p1.length - 1) {
+      await tx(a, shared, admin.userId, {
+        kind: 'expense', date: dueOf(shared, 'Internet', p), amount: eur(40), currency: 'EUR', categoryId: sc['Bills'], note: 'Internet',
+        recurringId: recId.Internet, recurringPeriod: p.key,
+      });
+    }
     await tx(a, shared, admin.userId, { kind: 'expense', date: at(p, 0.6, today), amount: eur(25), currency: 'EUR', categoryId: sc['Cleaning'], note: 'Supplies' });
     await tx(a, shared, admin.userId, { kind: 'expense', date: at(p, 0.85, today), amount: eur(70), currency: 'EUR', categoryId: sc['Entertainment'], note: 'Cinema' });
     const date = at(p, 0.05, today);

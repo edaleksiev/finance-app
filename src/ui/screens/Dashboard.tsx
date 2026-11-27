@@ -1,63 +1,122 @@
 import { useRef, useState } from 'preact/hooks';
 import { newId } from '../../core/ids';
-import { formatAmount } from '../../core/money';
-import { todayISO } from '../../core/period';
-import { balances, periodTotals } from '../../domain/balances';
-import { debtProgress } from '../../domain/debts';
+import { formatAmount, type Currency, type Minor } from '../../core/money';
+import { addDays, periodOf, todayISO, type Period } from '../../core/period';
+import { recent, remainingDebt, scopeBalances, scopeTotals, series, type Spaces } from '../../domain/aggregate';
+import { balances } from '../../domain/balances';
+import { dueList, primaryCurrency, type DueItem } from '../../domain/due';
 import { forecastEnd } from '../../domain/forecast';
-import { pendingRecurring } from '../../domain/recurring';
-import type { ID } from '../../domain/types';
-import { t } from '../../i18n';
+import type { ID, SpaceState, Tx } from '../../domain/types';
+import { getLang, t } from '../../i18n';
+import { BarPairs } from '../charts/BarPairs';
+import { Donut } from '../charts/Donut';
 import { BackupReminder } from '../components/BackupReminder';
-import { Bars } from '../components/Bars';
-import { PeriodPicker, usePeriod } from '../components/PeriodPicker';
-import { Progress } from '../components/Progress';
 import { spaceName, useCtx, type ScreenCtx } from '../ctx';
-import { lock } from '../store';
+import { useBreakpoint, useScope } from '../hooks';
+import { Icon } from '../icons';
+import { Badge } from '../kit/Badge';
+import { Button } from '../kit/Button';
+import { Card } from '../kit/Card';
+import { Empty } from '../kit/Empty';
+import { Segmented } from '../kit/Segmented';
+import { StatCard } from '../kit/StatCard';
+import { go } from '../router';
+import { spaceHref, spaceTarget, type NavEntry } from '../shell/nav';
+import { SpaceChooser } from '../shell/SpaceChooser';
+import { initials } from '../shell/TopBar';
+import { setScope } from '../store';
 
 const enc = encodeURIComponent;
+const UPCOMING_DAYS = 30;
+const UPCOMING_SHOWN = 6;
+const RECENT_N = 8;
+const AVATAR_TONES = ['var(--blue-text)', 'var(--purple-text)', 'var(--green-text)', 'var(--gold-text)', 'var(--coral-text)'];
 
-export function Dashboard(p: ScreenCtx & { spaceId: ID }) {
+type Range = 'period' | 'weeks' | 'year';
+
+const locale = () => (getLang() === 'tr' ? 'tr-TR' : 'en-GB');
+const utc = (iso: string) => {
+  const [y, m, d] = iso.split('-').map(Number);
+  return new Date(Date.UTC(y, m - 1, d));
+};
+const fmtDate = (iso: string, o: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat(locale(), { ...o, timeZone: 'UTC' }).format(utc(iso));
+const dayMonth = (iso: string) => fmtDate(iso, { day: 'numeric', month: 'short' });
+const monthYear = (iso: string) => fmtDate(iso, { month: 'long', year: 'numeric' });
+/** Monday of the ISO week of `iso`. */
+const mondayOf = (iso: string) => addDays(iso, -((utc(iso).getUTCDay() + 6) % 7));
+
+/** The page's period: the pay period of a single space, otherwise the calendar month. */
+function currentPeriod(today: string, startDay: number | null): { per: Period; label: string } {
+  if (startDay === null || startDay <= 1) {
+    const per = periodOf(today, 1);
+    return { per, label: monthYear(per.start) };
+  }
+  const per = periodOf(today, startDay);
+  return { per, label: t('dash.payPeriod', { range: `${dayMonth(per.start)} – ${dayMonth(per.end)}` }) };
+}
+
+export function Dashboard(p: ScreenCtx) {
   const ctx = useCtx(p);
-  const state = ctx?.engine.state(p.spaceId);
-  const startDay = state?.meta?.periodStartDay ?? 1;
-  const { per, shift, setShift, isCurrent } = usePeriod(startDay);
+  const { spaceIds } = useScope(p.session);
+  const bp = useBreakpoint();
+  const [pick, setPick] = useState<Currency | null>(null);
+  const [range, setRange] = useState<Range>('period');
+  const [choice, setChoice] = useState<NonNullable<NavEntry['choose']> | null>(null);
   const inflight = useRef(false);
-  const [busyId, setBusyId] = useState<ID>('');
+  const [busy, setBusy] = useState('');
   const [err, setErr] = useState(false);
-  if (!ctx || !state) return null;
+  if (!ctx) return null;
   const { engine, session, numberFormat } = ctx;
-  const fmt = (v: number, c: string) => formatAmount(v, c, numberFormat);
+  const fmt = (v: Minor, c: Currency) => formatAmount(v, c, numberFormat);
+  const signed = (v: Minor, c: Currency) => (v > 0 ? '+' : '') + fmt(v, c);
   const today = todayISO();
-  const currencies = state.meta?.currencies ?? [];
-  const members = state.meta?.members ?? [];
-  const nameOf = (id: ID) => members.find((m) => m.userId === id)?.displayName ?? id;
-  const bal = balances(state, isCurrent ? today : per.end);
-  const pending = pendingRecurring(state, per).filter((r) => !r.paid);
-  const debts = Object.values(state.debt).filter((d) => !d.closed);
-  const base = `#/s/${enc(p.spaceId)}`;
 
-  const pay = async (rec: (typeof pending)[number]['rec'], dueDate: string) => {
-    if (inflight.current) return;
+  const sp: Spaces = spaceIds.map((id) => ({ id, state: engine.state(id) }));
+  const single = sp.length === 1 ? sp[0] : null;
+  const nameOf = (id: ID) => spaceName(engine.state(id), id);
+  const { per, label: periodLabel } = currentPeriod(today, single ? (single.state.meta?.periodStartDay ?? 1) : null);
+
+  const bal = scopeBalances(sp, today);
+  const currencies = Object.keys(bal);
+  const primary = primaryCurrency(bal) ?? 'EUR';
+  const cur = pick && currencies.includes(pick) ? pick : primary;
+  const totals = scopeTotals(sp, per.start, per.end);
+  const zero = { income: 0, expense: 0, savings: 0, byCategoryName: {} as Record<string, Minor> };
+  const tot = totals[cur] ?? zero;
+  const totPrimary = totals[primary] ?? zero;
+  const debt = remainingDebt(sp, today);
+  const forecast =
+    single && (single.state.meta?.currencies ?? []).includes(primary)
+      ? forecastEnd(single.state, per, today, primary, single.state.meta?.periodStartDay ?? 1).projected
+      : null;
+
+  const addTarget = spaceTarget('add', spaceIds);
+  const add = () => {
+    if (addTarget?.href) go(addTarget.href.slice(1));
+    else if (addTarget?.choose) setChoice(addTarget.choose);
+  };
+
+  const pay = async (it: DueItem) => {
+    const rec = it.recurring;
+    if (!rec || !it.periodKey || inflight.current) return;
     inflight.current = true;
-    setBusyId(rec.id);
+    setBusy(it.key);
     setErr(false);
     try {
-      const date = isCurrent && dueDate < today ? today : dueDate;
-      await engine.record(p.spaceId, {
+      await engine.record(it.spaceId, {
         op: 'put',
         type: 'tx',
         key: newId(),
         data: {
           kind: rec.kind,
-          date,
+          date: it.date < today ? today : it.date,
           amount: rec.amount,
           currency: rec.currency,
           ...(rec.categoryId ? { categoryId: rec.categoryId } : {}),
           ...(rec.debtId ? { debtId: rec.debtId } : {}),
           note: rec.name,
           recurringId: rec.id,
-          recurringPeriod: per.key,
+          recurringPeriod: it.periodKey,
           enteredBy: session.userId,
         },
       });
@@ -65,127 +124,290 @@ export function Dashboard(p: ScreenCtx & { spaceId: ID }) {
       setErr(true);
     } finally {
       inflight.current = false;
-      setBusyId('');
+      setBusy('');
     }
   };
 
+  const others = currencies.filter((c) => c !== primary);
+  const due = dueList(sp, today, UPCOMING_DAYS);
+  const shownDue = due.slice(0, UPCOMING_SHOWN);
+  const latest = recent(sp, RECENT_N);
+
+  const chartData = (() => {
+    if (range === 'period') return series(sp, per.start, per.end, 'day', cur).map((r) => ({ label: String(Number(r.label)), income: r.income, expense: r.expense }));
+    if (range === 'weeks') {
+      const mon = mondayOf(today);
+      return series(sp, addDays(mon, -49), addDays(mon, 6), 'week', cur);
+    }
+    return series(sp, `${today.slice(0, 4)}-01-01`, today, 'month', cur).map((r) => ({ ...r, label: fmtDate(`${r.key}-01`, { month: 'short' }) }));
+  })();
+  const rangeSub = range === 'period' ? periodLabel : range === 'weeks' ? t('dash.chart.weeks') : today.slice(0, 4);
+
+  const slices = Object.entries(tot.byCategoryName).map(([name, value]) => ({ label: name === 'uncategorized' ? t('tx.uncategorized') : name, value }));
+
+  const heading = single ? nameOf(single.id) : t('dash.allSpaces');
+
   return (
-    <main class="card">
-      <div class="spread">
-        <h1>{spaceName(state, p.spaceId)}</h1>
-        <button type="button" class="secondary" onClick={() => lock()}>{t('common.lock')}</button>
-      </div>
-      <nav class="row" aria-label={t('dash.title')}>
-        <a href={`${base}/add`}>{t('home.add')}</a>
-        <a href={`${base}/tx`}>{t('home.list')}</a>
-        <a href={`${base}/debts`}>{t('dash.debtsLink')}</a>
-        <a href={`${base}/recurring`}>{t('dash.recurringLink')}</a>
-        <a href={`${base}/categories`}>{t('dash.categories')}</a>
-        <a href="#/spaces">{t('dash.spaces')}</a>
-        <a href="#/settings">{t('settings.title')}</a>
-      </nav>
+    <div class="dash">
       <BackupReminder />
-      <PeriodPicker period={per} shift={shift} onShift={setShift} />
-
-      {currencies.map((cur) => {
-        const totals = periodTotals(state, per, cur);
-        const items = Object.entries(totals.byCategory)
-          .sort((a, b) => b[1] - a[1])
-          .map(([id, value]) => {
-            const c = state.category[id];
-            return {
-              id,
-              value,
-              label: c ? `${c.icon} ${c.name}` : t('tx.uncategorized'),
-              color: c?.color ?? '#888888',
-              text: fmt(value, cur),
-              ...(c ? { href: `${base}/tx?category=${enc(id)}` } : {}),
-            };
-          });
-        const fc = isCurrent ? forecastEnd(state, per, today, cur, startDay) : null;
-        const memberRows = Object.entries(totals.byMember);
-        return (
-          <section key={cur} class="section" aria-label={t('dash.currencySection', { code: cur })}>
-            {currencies.length > 1 ? <h2>{cur}</h2> : null}
-            <div>
-              <span class="lbl">{t('dash.balance')}</span>
-              <div class="kpi">{fmt(bal[cur] ?? 0, cur)}</div>
-            </div>
-            {fc ? (
-              <div class="note">
-                <span class="lbl">{t('dash.forecast')}</span>
-                <div class="kpi">{fmt(fc.projected, cur)}</div>
-              </div>
-            ) : null}
-            <h3>{t('dash.spending')}</h3>
-            {items.length === 0 ? <p class="note">{t('dash.noSpending')}</p> : <Bars items={items} />}
-            {members.length > 1 && memberRows.length > 0 ? (
-              <>
-                <h3>{t('dash.members')}</h3>
-                <ul class="list">
-                  {memberRows.map(([id, v]) => (
-                    <li key={id} class="spread">
-                      <span>{nameOf(id)}</span>
-                      <small>
-                        {t('dash.in')}: {fmt(v.in, cur)} · {t('dash.spent')}: {fmt(v.spent, cur)}
-                      </small>
-                    </li>
-                  ))}
-                </ul>
-              </>
-            ) : null}
-          </section>
-        );
-      })}
-
-      {currencies.length > 1 ? (
-        <p>
-          <a href={`${base}/currency`}>{t('dash.currency')}</a>
-        </p>
-      ) : null}
-
-      <section class="section">
-        <h2>{t('dash.pending')}</h2>
-        {err ? (
-          <p class="error" role="alert">
-            {t('add.saveFailed')}
+      <div class="dash-head">
+        <div class="dash-head-text">
+          <h2 class="dash-title">{heading}</h2>
+          <p class="dash-period" data-testid="period">
+            <Icon name="calendar" size={16} />
+            {periodLabel}
           </p>
-        ) : null}
-        {pending.length === 0 ? <p class="note">{t('dash.noPending')}</p> : null}
-        <ul class="list">
-          {pending.map(({ rec, dueDate }) => (
-            <li key={rec.id} class="spread" data-testid={`pending-${rec.id}`}>
-              <span>
-                {rec.name}
-                <br />
-                <small>
-                  {t('dash.due', { date: dueDate })} · {fmt(rec.kind === 'expense' ? -rec.amount : rec.amount, rec.currency)}
-                </small>
-              </span>
-              <button type="button" disabled={busyId === rec.id} onClick={() => void pay(rec, dueDate)}>
-                {t('dash.paid')}
-              </button>
-            </li>
-          ))}
-        </ul>
+        </div>
+        <div class="dash-head-actions">
+          {currencies.length > 1 ? (
+            <Segmented label={t('dash.currencyPick')} value={cur} options={currencies.map((c) => ({ value: c, label: c }))} onChange={setPick} />
+          ) : null}
+          {addTarget ? (
+            <Button class="dash-add" onClick={add}>
+              <Icon name="plus" size={18} />
+              {t('home.add')}
+            </Button>
+          ) : null}
+        </div>
+      </div>
+
+      <section class="k-card hero dash-hero" data-testid="hero" aria-label={t('dash.totalBalance')}>
+        <div class="dash-hero-main">
+          <div class="dash-hero-label">
+            <Icon name="wallet" size={18} />
+            {t('dash.totalBalance')}
+          </div>
+          <div class="dash-hero-amount" data-testid="hero-primary">
+            {fmt(bal[primary] ?? 0, primary)}
+          </div>
+          {others.length > 0 ? (
+            <ul class="dash-chips" data-testid="hero-chips" aria-label={t('dash.otherCurrencies')}>
+              {others.map((c) => (
+                <li key={c} class="dash-chip">
+                  <span class="dash-chip-code">{c}</span>
+                  {fmt(bal[c], c)}
+                </li>
+              ))}
+            </ul>
+          ) : null}
+          {forecast !== null ? (
+            <p class="dash-hero-note">
+              {t('dash.forecast')}: <strong>{fmt(forecast, primary)}</strong>
+            </p>
+          ) : null}
+        </div>
+        <div class="dash-hero-flows">
+          <div class="dash-flow">
+            <span class="dash-flow-icon in">
+              <Icon name="income" size={18} />
+            </span>
+            <div>
+              <div class="dash-flow-label">{t('dash.periodIncome')}</div>
+              <div class="dash-flow-value">{fmt(totPrimary.income, primary)}</div>
+            </div>
+          </div>
+          <div class="dash-flow">
+            <span class="dash-flow-icon out">
+              <Icon name="expense" size={18} />
+            </span>
+            <div>
+              <div class="dash-flow-label">{t('dash.periodExpense')}</div>
+              <div class="dash-flow-value">{fmt(totPrimary.expense, primary)}</div>
+            </div>
+          </div>
+        </div>
       </section>
 
-      {debts.length > 0 ? (
-        <section class="section">
-          <h2>{t('dash.debts')}</h2>
-          <ul class="list">
-            {debts.map((d) => {
-              const pr = debtProgress(state, d.id, today);
-              return (
-                <li key={d.id}>
-                  <span>{t('dash.debtLine', { name: d.name, n: pr.remainingCount, amount: fmt(pr.remainingAmount, d.currency) })}</span>
-                  <Progress label={d.name} value={pr.paidAmount} max={d.total} />
-                </li>
-              );
-            })}
+      <div class="dash-stats" data-testid="stats">
+        <div data-testid="stat-income">
+          <StatCard label={t('dash.stat.income')} value={fmt(tot.income, cur)} hint={t('dash.stat.periodHint')} tone="green" icon="income" />
+        </div>
+        <div data-testid="stat-expense">
+          <StatCard label={t('dash.stat.expense')} value={fmt(tot.expense, cur)} hint={t('dash.stat.periodHint')} tone="coral" icon="expense" />
+        </div>
+        <div data-testid="stat-savings">
+          <StatCard label={t('dash.stat.savings')} value={fmt(tot.savings, cur)} hint={t('dash.stat.savingsHint')} tone="blue" icon="wallet" />
+        </div>
+        <div data-testid="stat-loans">
+          <StatCard label={t('dash.stat.loans')} value={fmt(debt[cur] ?? 0, cur)} hint={t('dash.stat.loansHint')} tone="purple" icon="loans" />
+        </div>
+      </div>
+
+      <div class="dash-row dash-row-charts">
+        <Card
+          title={t('dash.chart.title')}
+          subtitle={rangeSub}
+          class="dash-chart"
+          testId="chart"
+          action={
+            <Segmented
+              label={t('dash.chart.range')}
+              value={range}
+              onChange={setRange}
+              options={[
+                { value: 'period', label: t('dash.chart.period') },
+                { value: 'weeks', label: t('dash.chart.weeks') },
+                { value: 'year', label: t('dash.chart.year') },
+              ]}
+            />
+          }
+        >
+          <BarPairs data={chartData} currency={cur} format={numberFormat} height={bp === 'phone' ? 200 : 240} />
+        </Card>
+        <Card title={t('dash.breakdown')} subtitle={periodLabel} class="dash-breakdown" testId="breakdown">
+          <Donut slices={slices} centerLabel={t('dash.breakdownCenter')} centerValue={fmt(tot.expense, cur)} currency={cur} format={numberFormat} />
+        </Card>
+      </div>
+
+      <div class="dash-row dash-row-lists">
+        <Card title={t('dash.spacesTitle')} subtitle={t('dash.spacesSub')} class="dash-spaces" testId="spaces">
+          {sp.length === 0 ? (
+            <Empty icon="people" text={t('ov.noSpaces')} />
+          ) : (
+            <ul class="dash-list">
+              {sp.map(({ id, state }) => {
+                const base = state.meta?.baseCurrency ?? primary;
+                const members = state.meta?.members ?? [];
+                const active = !!single && single.id === id;
+                return (
+                  <li key={id}>
+                    <button type="button" class={`dash-space${active ? ' on' : ''}`} data-space={id} aria-pressed={active} onClick={() => setScope({ kind: 'space', spaceId: id })}>
+                      <span class="dash-space-mark" aria-hidden="true">
+                        <Icon name={state.meta?.kind === 'shared' ? 'people' : 'wallet'} size={18} />
+                      </span>
+                      <span class="dash-space-text">
+                        <span class="dash-space-name">{nameOf(id)}</span>
+                        <span class="dash-avatars">
+                          {members.slice(0, 4).map((m, i) => (
+                            <span key={m.userId} class="dash-avatar" style={{ background: AVATAR_TONES[i % AVATAR_TONES.length] }} title={m.displayName}>
+                              {initials(m.displayName)}
+                            </span>
+                          ))}
+                          {members.length > 4 ? <span class="dash-avatar more">+{members.length - 4}</span> : null}
+                        </span>
+                      </span>
+                      <span class="dash-space-bal">{fmt(balances(state, today)[base] ?? 0, base)}</span>
+                      <Icon name="chevronRight" size={18} />
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </Card>
+
+        <Card title={t('dash.upcoming')} subtitle={t('dash.upcomingSub')} class="dash-upcoming" testId="upcoming">
+          {err ? (
+            <p class="error" role="alert">
+              {t('add.saveFailed')}
+            </p>
+          ) : null}
+          {due.length === 0 ? (
+            <Empty icon="calendar" text={t('dash.noUpcoming')} />
+          ) : (
+            <ul class="dash-list">
+              {shownDue.map((it) => {
+                const overdue = it.date < today;
+                return (
+                  <li key={it.key} class="dash-due" data-testid={`due-${it.key}`}>
+                    <span class={`dash-date${overdue ? ' late' : ''}`} aria-hidden="true">
+                      <strong>{fmtDate(it.date, { day: 'numeric' })}</strong>
+                      <small>{fmtDate(it.date, { month: 'short' })}</small>
+                    </span>
+                    <span class="dash-due-text">
+                      <span class="dash-due-name">
+                        {it.name}
+                        {overdue ? <Badge tone="coral">{t('dash.overdue')}</Badge> : null}
+                      </span>
+                      <span class="dash-meta">
+                        <span class="sr-only">{dayMonth(it.date)} </span>
+                        {[it.kind === 'installment' ? t('dash.installment') : t(it.kindIncome ? 'tx.type.income' : 'dash.recurringKind'), single ? null : nameOf(it.spaceId)].filter(Boolean).join(' · ')}
+                      </span>
+                    </span>
+                    <span class={`dash-amt${it.kindIncome ? ' in' : ''}`}>{fmt(it.kindIncome ? it.amount : -it.amount, it.currency)}</span>
+                    {it.kind === 'recurring' ? (
+                      <Button variant="outline" class="dash-due-act" disabled={busy === it.key} onClick={() => void pay(it)}>
+                        {t('dash.paid')}
+                      </Button>
+                    ) : (
+                      <a class="k-btn ghost dash-due-act" href={`${spaceHref(it.spaceId, 'debts')}?id=${enc(it.debtId ?? '')}`}>
+                        {t('dash.viewLoan')}
+                      </a>
+                    )}
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+          {due.length > UPCOMING_SHOWN ? (
+            <a class="dash-more" href="#/calendar">
+              {t('dash.moreDue', { n: due.length - UPCOMING_SHOWN })}
+            </a>
+          ) : null}
+        </Card>
+      </div>
+
+      <Card
+        title={t('dash.recent')}
+        class="dash-recent"
+        testId="recent"
+        action={
+          <a class="k-btn ghost" href="#/transactions">
+            {t('dash.viewAll')}
+          </a>
+        }
+      >
+        {latest.length === 0 ? (
+          <Empty icon="transactions" text={t('dash.noRecent')} />
+        ) : (
+          <ul class={`dash-list dash-tx-list${single ? ' one' : ''}`}>
+            <li class="dash-tx dash-tx-head" aria-hidden="true">
+              <span>{t('dash.col.item')}</span>
+              <span>{t('dash.col.category')}</span>
+              {single ? null : <span>{t('dash.col.space')}</span>}
+              <span>{t('dash.col.date')}</span>
+              <span>{t('dash.col.amount')}</span>
+            </li>
+            {latest.map(({ spaceId, tx }) => (
+              <RecentRow key={`${spaceId}:${tx.id}`} tx={tx} state={engine.state(spaceId)} space={single ? null : nameOf(spaceId)} amount={signed(tx.kind === 'income' ? tx.amount : -tx.amount, tx.currency)} />
+            ))}
           </ul>
-        </section>
-      ) : null}
-    </main>
+        )}
+      </Card>
+
+      <SpaceChooser phone={bp === 'phone'} choice={choice} engine={engine} onClose={() => setChoice(null)} />
+    </div>
+  );
+}
+
+function RecentRow(p: { tx: Tx; state: SpaceState; space: string | null; amount: string }) {
+  const { tx } = p;
+  const cat = tx.categoryId ? p.state.category[tx.categoryId] : undefined;
+  const income = tx.kind === 'income';
+  const catName = cat?.name ?? (income ? t('tx.type.income') : t('tx.uncategorized'));
+  const title = tx.note?.trim() || catName;
+  const date = dayMonth(tx.date);
+  const meta = [title === catName ? null : catName, p.space, date].filter(Boolean).join(' · ');
+  return (
+    <li class="dash-tx" data-testid={`recent-${tx.id}`}>
+      <span class="dash-tx-main">
+        <span
+          class={`dash-tx-icon${income ? ' in' : ''}`}
+          style={cat?.color ? { background: `color-mix(in srgb, ${cat.color} 16%, var(--card))` } : undefined}
+          aria-hidden="true"
+        >
+          {cat?.icon ? <span class="dash-tx-emoji">{cat.icon}</span> : <Icon name={income ? 'income' : 'expense'} size={18} />}
+        </span>
+        <span class="dash-tx-text">
+          <span class="dash-tx-title">{title}</span>
+          <span class="dash-meta">{meta}</span>
+        </span>
+      </span>
+      {/* wide screens: the same facts as table columns (the meta line above is hidden there) */}
+      <span class="dash-tx-col" aria-hidden="true">{catName}</span>
+      {p.space !== null ? <span class="dash-tx-col" aria-hidden="true">{p.space}</span> : null}
+      <span class="dash-tx-col" aria-hidden="true">{date}</span>
+      <span class={`dash-amt${income ? ' in' : ''}`}>{p.amount}</span>
+    </li>
   );
 }
