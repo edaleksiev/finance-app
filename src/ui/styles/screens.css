@@ -461,6 +461,13 @@
 .cal-dot.due.late { border-color: var(--coral); }
 .cal-legend { list-style: none; display: flex; flex-wrap: wrap; gap: 6px 18px; margin: 14px 0 0; padding: 0; font-size: 13px; color: var(--muted); }
 .cal-legend li { display: inline-flex; align-items: center; gap: 6px; }
+.cal-lg-mark { display: inline-flex; align-items: center; justify-content: center; min-width: 14px; }
+.cal-lg-net { font-size: 14px; font-weight: 800; line-height: 1; }
+.cal-lg-net.in { color: var(--green-text); }
+.cal-lg-net.out { color: var(--coral-text); }
+.cal-chip.cal-lg-chip { width: 22px; height: 12px; padding: 0; border-radius: 4px; }
+/* phone month cells show dots: the dot legend there, the cell legend on wider screens */
+.cal-legend.dots { display: none; }
 
 /* week: one row per day */
 .cal-week { display: flex; flex-direction: column; }
@@ -537,6 +544,8 @@
   .cal-dots { display: flex; justify-content: center; gap: 3px; height: 8px; }
   .cal-num { width: 28px; height: 28px; font-size: 13px; }
   .cal-legend { justify-content: center; gap: 6px 14px; font-size: 12px; margin-top: 10px; }
+  .cal-month .cal-legend.dots { display: flex; }
+  .cal-month .cal-legend.cells { display: none; }
   .cal-wrow { grid-template-columns: 44px minmax(0, 1fr); gap: 4px 10px; padding: 10px 6px; }
   .cal-wnet { grid-column: 2; }
   .cal-wnet .cal-nets { flex-direction: row; flex-wrap: wrap; gap: 0 10px; align-items: center; }

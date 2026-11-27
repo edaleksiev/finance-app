@@ -101,6 +101,7 @@ const curOrder = (a: string, b: string) => (a === b ? 0 : a === 'EUR' ? -1 : b =
 function compact(v: Minor, cur: Currency, f: NumberFormat): string {
   const sym = formatAmount(0, cur, f).split(' ').pop() ?? cur;
   const units = Math.round(Math.abs(v) / 100);
+  if (units === 0 && v !== 0) return (v > 0 ? '+' : '') + formatAmount(v, cur, f); // "+0,40 €"
   const body = units >= 100_000 ? `${Math.round(units / 1000)}k` : f.group ? String(units).replace(/\B(?=(\d{3})+(?!\d))/g, f.group) : String(units);
   return `${v > 0 ? '+' : v < 0 ? '-' : ''}${body} ${sym}`;
 }
@@ -191,7 +192,9 @@ export function Calendar(p: ScreenCtx) {
     return (days[d] = {
       txs,
       due,
-      net: Object.entries(net).sort(([a], [b]) => curOrder(a, b)),
+      net: Object.entries(net)
+        .filter(([, v]) => v !== 0) // an exact zero net is not shown
+        .sort(([a], [b]) => curOrder(a, b)),
       income: txs.some((x) => x.tx.kind === 'income'),
       expense: txs.some((x) => x.tx.kind === 'expense'),
       late: d < today && due.length > 0,
@@ -336,7 +339,8 @@ export function Calendar(p: ScreenCtx) {
             );
           })}
         </div>
-        <Legend />
+        <Legend kind="dots" />
+        <Legend kind="cells" />
       </section>
     );
   };
@@ -392,6 +396,7 @@ export function Calendar(p: ScreenCtx) {
             );
           })}
         </div>
+        <Legend kind="cells" />
       </section>
     );
   };
@@ -406,7 +411,7 @@ export function Calendar(p: ScreenCtx) {
           <p class="k-card-sub">{fmtDate(sel, { weekday: 'long' })}</p>
         </div>
         {sd.net.length ? (
-          <div class="cal-panel-net" aria-label={t('cal.dayTotal')}>
+          <div class="cal-panel-net" role="group" aria-label={t('cal.dayTotal')}>
             {sd.net.map(([c, v]) => (
               <span key={c} class={`cal-net${v > 0 ? ' in' : v < 0 ? ' out' : ''}`}>
                 {(v > 0 ? '+' : '') + fmt(v, c)}
@@ -563,25 +568,32 @@ export function Calendar(p: ScreenCtx) {
   );
 }
 
-function Legend() {
+/** Phone month cells show dots; wider cells (and week rows) show coloured nets and due chips. */
+function Legend(p: { kind: 'dots' | 'cells' }) {
+  const items =
+    p.kind === 'dots'
+      ? [
+          [<span class="cal-dot in" />, t('cal.legendIncome')],
+          [<span class="cal-dot out" />, t('cal.legendExpense')],
+          [<span class="cal-dot due" />, t('cal.legendDue')],
+          [<span class="cal-dot due late" />, t('cal.legendOverdue')],
+        ]
+      : [
+          [<span class="cal-lg-net in">+</span>, t('cal.legendIncome')],
+          [<span class="cal-lg-net out">−</span>, t('cal.legendExpense')],
+          [<span class="cal-chip cal-lg-chip" />, t('cal.legendDue')],
+          [<span class="cal-chip cal-lg-chip late" />, t('cal.legendOverdue')],
+        ];
   return (
-    <ul class="cal-legend" aria-label={t('cal.legend')}>
-      <li>
-        <span class="cal-dot in" aria-hidden="true" />
-        {t('cal.legendIncome')}
-      </li>
-      <li>
-        <span class="cal-dot out" aria-hidden="true" />
-        {t('cal.legendExpense')}
-      </li>
-      <li>
-        <span class="cal-dot due" aria-hidden="true" />
-        {t('cal.legendDue')}
-      </li>
-      <li>
-        <span class="cal-dot due late" aria-hidden="true" />
-        {t('cal.legendOverdue')}
-      </li>
+    <ul class={`cal-legend ${p.kind}`} aria-label={t('cal.legend')} data-testid={`cal-legend-${p.kind}`}>
+      {items.map(([mark, text], i) => (
+        <li key={i}>
+          <span class="cal-lg-mark" aria-hidden="true">
+            {mark}
+          </span>
+          {text}
+        </li>
+      ))}
     </ul>
   );
 }

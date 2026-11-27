@@ -208,4 +208,67 @@ describe('Calendar', () => {
     expect(document.querySelectorAll('[data-day]').length).toBe(7);
     expect(open).not.toHaveBeenCalled();
   });
+  it('small nets keep their cents; an exact zero net is not shown', () => {
+    const { engine } = fakeEngine({
+      p: [
+        metaEv({ id: 'p', name: 'Personal', currencies: ['EUR'], baseCurrency: 'EUR', periodStartDay: 1, members: A }),
+        eur('small', 'income', '2026-11-10', 40),
+        eur('in', 'income', '2026-11-11', 5000),
+        eur('out', 'expense', '2026-11-11', 5000),
+      ],
+    });
+    show('#/calendar?day=2026-11-11', engine, { userId: 'u1', keyring: { spaceIds: () => ['p'] }, keyFile: {} });
+    expect(cell('2026-11-10').textContent).toContain('+0,40 €');
+    expect(cell('2026-11-11').querySelector('.cal-net')).toBeNull();
+    expect(screen.queryByRole('group', { name: 'Day total' })).toBeNull();
+  });
+
+  it('day total is a labelled group; legends match what the view shows', async () => {
+    show('#/calendar?day=2026-11-26');
+    const total = screen.getByRole('group', { name: 'Day total' });
+    expect(total.textContent).toContain('+2.930,00 €');
+    // month: dots legend (phone) and cell legend (wider screens), CSS shows one
+    expect(screen.getByTestId('cal-legend-dots')).toBeTruthy();
+    expect(screen.getByTestId('cal-legend-cells')).toBeTruthy();
+    cleanup();
+    show('#/calendar?view=week');
+    expect(screen.queryByTestId('cal-legend-dots')).toBeNull();
+    expect(screen.getByTestId('cal-legend-cells')).toBeTruthy();
+  });
+
+  it('access: the admin space and spaces the user does not hold never appear', () => {
+    const seed = () =>
+      fakeEngine({
+        adm: [
+          metaEv({ id: 'adm', name: 'Admin', kind: 'admin', currencies: ['EUR'], baseCurrency: 'EUR', periodStartDay: 1, members: A }),
+          eur('a1', 'expense', '2026-11-26', 1100, { note: 'Admin item' }),
+        ],
+        p: [
+          metaEv({ id: 'p', name: 'Personal', currencies: ['EUR'], baseCurrency: 'EUR', periodStartDay: 1, members: A }),
+          eur('p1', 'expense', '2026-11-26', 2200, { note: 'Personal item' }),
+          put('recurring', 'pr', { name: 'Personal bill', kind: 'expense', amount: 1000, currency: 'EUR', dayOfMonth: 28, fromPeriod: '2026-11' }),
+        ],
+        sh: [
+          metaEv({ id: 'sh', name: 'Shared space', kind: 'shared', currencies: ['EUR'], baseCurrency: 'EUR', periodStartDay: 1, members: A }),
+          eur('s1', 'expense', '2026-11-26', 3300, { note: 'Shared item' }),
+        ],
+      });
+    const memberS: ScreenSession = { userId: 'u2', keyring: { spaceIds: () => ['sh'] }, keyFile: {} };
+    // a hand-picked scope of a space the member does not hold falls back to the member's own spaces
+    setScope({ kind: 'space', spaceId: 'p' });
+    show('#/calendar?day=2026-11-26', seed().engine, memberS);
+    expect(document.body.textContent).toContain('Shared item');
+    for (const x of ['Personal item', 'Personal bill', 'Admin item', '-11 €', '-22 €']) expect(document.body.textContent).not.toContain(x);
+    cleanup();
+    show('#/calendar?view=week&day=2026-11-28', seed().engine, memberS);
+    expect(document.body.textContent).not.toContain('Personal bill');
+    cleanup();
+    setScope({ kind: 'all' });
+    const adminS: ScreenSession = { userId: 'u1', keyring: { spaceIds: () => ['adm', 'p', 'sh'] }, keyFile: { adminSpaceId: 'adm' } };
+    show('#/calendar?day=2026-11-26', seed().engine, adminS);
+    expect(document.body.textContent).toContain('Personal item');
+    expect(document.body.textContent).toContain('Shared item');
+    expect(document.body.textContent).not.toContain('Admin item');
+    expect(cell('2026-11-26').textContent).toContain('-55 €');
+  });
 });
