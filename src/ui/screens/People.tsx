@@ -6,7 +6,7 @@ import { t } from '../../i18n';
 import { createInvite, createSpace } from '../../vault/vault';
 import { CopyBox, ErrorLine, Field } from '../components/bits';
 import { parseInt10, useTask } from '../components/forms';
-import { userSpaceIds } from '../ctx';
+import { personName, userSpaceIds } from '../ctx';
 import { useApp } from '../store';
 import { useBreakpoint } from '../hooks';
 import { Icon } from '../icons';
@@ -73,7 +73,7 @@ export function People() {
   const users = Object.values(engine.state(adminSpaceId).user).sort((a, b) => a.displayName.localeCompare(b.displayName));
   const spaces = userSpaceIds(session);
   const spaceLabel = (id: ID) => engine.state(id).meta?.name ?? id;
-  const nameOf = (id: ID) => users.find((u) => u.id === id)?.displayName ?? id;
+  const nameOf = (id: ID) => personName(users.find((u) => u.id === id)?.displayName);
   const grants = app.grants;
 
   async function newUser() {

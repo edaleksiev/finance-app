@@ -2,6 +2,7 @@ import { useEffect, useState } from 'preact/hooks';
 import type { NumberFormat } from '../core/money';
 import type { ID, SpaceState } from '../domain/types';
 import type { SyncEngine } from '../sync/engine';
+import { t } from '../i18n';
 import { useApp } from './store';
 
 /** What the data screens need from the session (a subset, so tests can pass plain objects). */
@@ -34,6 +35,11 @@ export function useCtx(p: ScreenCtx): { engine: ScreenEngine; session: ScreenSes
 
 export function spaceName(s: SpaceState, id: ID): string {
   return s.meta?.name ?? id;
+}
+
+/** A person's display name; someone no longer listed (removed member, unknown author) is "Others", never a raw id. */
+export function personName(name: string | undefined): string {
+  return name ?? t('rep.member.others');
 }
 
 /** Spaces the user holds keys for, without the admin space. */

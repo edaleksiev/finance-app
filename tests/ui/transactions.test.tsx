@@ -4,7 +4,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import { Transactions } from '../../src/ui/screens/Transactions';
 import { resetStoreForTests, setScope } from '../../src/ui/store';
 import { setLang } from '../../src/i18n';
-import type { ScreenSession } from '../../src/ui/ctx';
+import { personName, type ScreenSession } from '../../src/ui/ctx';
 import { fakeEngine, metaEv, put, session } from './fake';
 
 const members = [{ userId: 'u1', displayName: 'User A' }, { userId: 'u2', displayName: 'User B' }];
@@ -388,5 +388,33 @@ describe('Transactions polish', () => {
     await waitFor(() => expect(screen.getAllByTestId(/^tx-/).map((r) => r.dataset.testid)).toEqual(['tx-t1']));
     location.hash = '#/transactions?date=2026-11-08';
     await waitFor(() => expect(screen.getAllByTestId(/^tx-/).map((r) => r.dataset.testid)).toEqual(['tx-t4']));
+  });
+});
+
+describe('Transactions: authors who are not members', () => {
+  const gone = () =>
+    fakeEngine({
+      s1: [
+        metaEv({ id: 's1', name: 'Space 1', currencies: ['USD'], baseCurrency: 'USD', periodStartDay: 1, members }),
+        tx('t1', '2026-11-02', 1000, { note: 'kept', enteredBy: 'u-removed-0001' }),
+      ],
+    });
+  it('personName: a missing name is "Others"', () => {
+    expect(personName('User A')).toBe('User A');
+    expect(personName(undefined)).toBe('Others');
+  });
+  it('are named "Others" (localised), never by their raw id: phone cards, tablet cards, desktop table', () => {
+    for (const [lang, label] of [['en', 'Others'], ['tr', 'Diğerleri']] as const) {
+      setLang(lang);
+      for (const w of [390, 820, 1440]) {
+        width(w);
+        const { engine } = gone();
+        const { unmount } = view(engine);
+        const row = screen.getByTestId('tx-t1');
+        expect(row.textContent).not.toContain('u-removed-0001');
+        expect(row.textContent).toContain(label);
+        unmount();
+      }
+    }
   });
 });

@@ -3,7 +3,7 @@ import { formatAmount, type Currency, type Minor, type NumberFormat } from '../.
 import type { Category, ID, SpaceState } from '../../domain/types';
 import { t } from '../../i18n';
 import { usePeriod } from '../components/PeriodPicker';
-import { spaceName, useCtx, userSpaceIds, type ScreenCtx } from '../ctx';
+import { personName, spaceName, useCtx, userSpaceIds, type ScreenCtx } from '../ctx';
 import { dayMonth, fmtDate, periodLabel } from '../format';
 import { useBreakpoint, useScope } from '../hooks';
 import { Icon, type IconName } from '../icons';
@@ -198,7 +198,7 @@ export function Transactions(p: ScreenCtx) {
   const nameOf = (id: ID) => spaceName(engine.state(id), id);
   const members = new Map<ID, string>();
   for (const s of states.values()) for (const m of s.meta?.members ?? []) if (!members.has(m.userId)) members.set(m.userId, m.displayName);
-  const memberName = (id: ID) => members.get(id) ?? id;
+  const memberName = (id: ID) => personName(members.get(id));
   const visibleTo = (spaceId: ID) => (stateOf(spaceId).meta?.members ?? []).map((m) => m.displayName).join(', ');
   const catOf = (r: Row): Category | undefined => (r.categoryId ? stateOf(r.spaceId).category[r.categoryId] : undefined);
   const catsOf = (id: ID) => Object.values(stateOf(id).category).filter((c) => !c.archived);
