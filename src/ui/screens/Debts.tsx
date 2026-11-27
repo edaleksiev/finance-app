@@ -138,7 +138,7 @@ function DebtList(p: { ctx: C; spaceId: ID; state: SpaceState; base: string }) {
           <p class="dash-period">{spaceName(state, p.spaceId)}</p>
         </div>
         <div class="dash-head-actions">
-          <a class="k-btn outline" href={p.base}>{t('common.backDash')}</a>
+          <a class="k-btn outline" href="#/dashboard">{t('common.backDash')}</a>
         </div>
       </div>
       {debts.length === 0 ? (

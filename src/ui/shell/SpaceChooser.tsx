@@ -3,9 +3,10 @@ import { spaceName, type ScreenEngine } from '../ctx';
 import { Modal } from '../kit/Modal';
 import { Sheet } from '../kit/Sheet';
 import { go } from '../router';
+import { setScope } from '../store';
 import { spaceHref, type NavEntry } from './nav';
 
-/** Asks which space a per-space page should open for (scope "All" with several spaces). */
+/** Asks which space a per-space page should open for (scope "All" with several spaces); the pick becomes the scope. */
 export function SpaceChooser(p: { phone: boolean; choice: NavEntry['choose'] | null; engine: ScreenEngine; onClose: () => void }) {
   const Box = p.phone ? Sheet : Modal;
   const c = p.choice;
@@ -19,6 +20,7 @@ export function SpaceChooser(p: { phone: boolean; choice: NavEntry['choose'] | n
               class="more-item"
               onClick={() => {
                 p.onClose();
+                setScope({ kind: 'space', spaceId: id });
                 go(spaceHref(id, c!.page).slice(1));
               }}
             >

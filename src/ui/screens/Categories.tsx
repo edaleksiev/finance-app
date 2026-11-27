@@ -13,8 +13,6 @@ import { Card } from '../kit/Card';
 import { Empty } from '../kit/Empty';
 import { Table, type Column } from '../kit/Table';
 
-const enc = encodeURIComponent;
-
 export function Categories(p: ScreenCtx & { spaceId: ID }) {
   const ctx = useCtx(p);
   const [name, setName] = useState('');
@@ -70,7 +68,7 @@ export function Categories(p: ScreenCtx & { spaceId: ID }) {
           <p class="dash-period">{spaceName(state, p.spaceId)}</p>
         </div>
         <div class="dash-head-actions">
-          <a class="k-btn outline" href={`#/s/${enc(p.spaceId)}`}>{t('cat.back')}</a>
+          <a class="k-btn outline" href="#/dashboard">{t('cat.back')}</a>
         </div>
       </div>
 

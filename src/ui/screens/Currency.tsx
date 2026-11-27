@@ -69,7 +69,7 @@ export function Currency(p: ScreenCtx & { spaceId: ID }) {
         </div>
         <div class="dash-head-actions">
           <PeriodPicker period={per} shift={shift} onShift={setShift} />
-          <a class="k-btn outline" href={`#/s/${enc(p.spaceId)}`}>{t('common.backDash')}</a>
+          <a class="k-btn outline" href="#/dashboard">{t('common.backDash')}</a>
         </div>
       </div>
 

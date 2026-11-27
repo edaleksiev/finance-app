@@ -148,7 +148,7 @@ export function Recurring(p: ScreenCtx & { spaceId: ID }) {
           <p class="dash-period">{spaceName(state, p.spaceId)}</p>
         </div>
         <div class="dash-head-actions">
-          <a class="k-btn outline" href={`#/s/${encodeURIComponent(p.spaceId)}`}>{t('common.backDash')}</a>
+          <a class="k-btn outline" href="#/dashboard">{t('common.backDash')}</a>
         </div>
       </div>
       {saver.err ? <p class="error" role="alert">{t('common.saveFailed')}</p> : null}

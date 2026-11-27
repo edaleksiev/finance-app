@@ -5,6 +5,10 @@ import { readFileSync } from 'node:fs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/preact';
 import { Shell } from '../../src/ui/shell/Shell';
+import { Categories } from '../../src/ui/screens/Categories';
+import { Currency } from '../../src/ui/screens/Currency';
+import { Debts } from '../../src/ui/screens/Debts';
+import { Recurring } from '../../src/ui/screens/Recurring';
 import { breakpointOf } from '../../src/ui/hooks';
 import { parseRoute } from '../../src/ui/router';
 import { resetSidebarForTests } from '../../src/ui/hooks';
@@ -299,5 +303,68 @@ describe('routes', () => {
     expect(parseRoute('#/reports/print').name).toBe('reportsPrint');
     expect(parseRoute('#/s/s1')).toMatchObject({ name: 'dashboard', params: { spaceId: 's1' } });
     expect(parseRoute('#/s/s1/debts').name).toBe('debts');
+  });
+});
+
+describe('Scope on per-space pages', () => {
+  const pick = (v: string) => fireEvent.change(screen.getByLabelText('View finances for'), { target: { value: v } });
+
+  it('choosing another space opens the same page for that space', () => {
+    for (const page of ['debts', 'recurring', 'currency', 'categories']) {
+      location.hash = `#/s/sh/${page}`;
+      const { unmount } = shell();
+      pick('p');
+      expect(location.hash).toBe(`#/s/p/${page}`);
+      expect(getState().scope).toEqual({ kind: 'space', spaceId: 'p' });
+      unmount();
+    }
+  });
+
+  it('choosing All goes to the dashboard (a loan detail too)', () => {
+    setScope({ kind: 'space', spaceId: 'sh' });
+    location.hash = '#/s/sh/debts?id=d1';
+    shell();
+    pick('all');
+    expect(location.hash).toBe('#/dashboard');
+    expect(getState().scope).toEqual({ kind: 'all' });
+  });
+
+  it('on the overview pages the picker only changes the scope', () => {
+    location.hash = '#/reports?range=year';
+    shell();
+    pick('sh');
+    expect(location.hash).toBe('#/reports?range=year');
+    expect(getState().scope).toEqual({ kind: 'space', spaceId: 'sh' });
+  });
+
+  it('a member cannot reach a space they do not hold through the picker', () => {
+    location.hash = '#/s/sh/recurring';
+    shell(member());
+    pick('p'); // not an option for the member: ignored
+    expect(location.hash).not.toContain('/s/p/');
+    expect(getState().scope).toEqual({ kind: 'all' });
+  });
+
+  it('picking a space in the chooser also sets the scope', () => {
+    shell();
+    fireEvent.click(screen.getByRole('button', { name: 'Loans & installments' }));
+    fireEvent.click(within(screen.getByRole('dialog', { name: 'Choose a space' })).getByRole('button', { name: 'Personal' }));
+    expect(location.hash).toBe('#/s/p/debts');
+    expect(getState().scope).toEqual({ kind: 'space', spaceId: 'p' });
+  });
+
+  it('"Back to dashboard" links go to the dashboard', () => {
+    const { engine } = data();
+    const s = admin();
+    for (const el of [
+      <Categories spaceId="sh" engine={engine} session={s} />,
+      <Currency spaceId="fx" engine={engine} session={s} />,
+      <Recurring spaceId="sh" engine={engine} session={s} />,
+      <Debts spaceId="sh" engine={engine} session={s} />,
+    ]) {
+      const { unmount } = render(el);
+      expect(screen.getByRole('link', { name: 'Back to dashboard' }).getAttribute('href')).toBe('#/dashboard');
+      unmount();
+    }
   });
 });
