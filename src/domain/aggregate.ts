@@ -10,8 +10,11 @@ export type Spaces = { id: ID; state: SpaceState }[];
 export interface ScopeTotals {
   income: Minor;
   expense: Minor;
-  /** net flow: income - expense + external transfers in - external transfers out (internal transfers excluded) */
+  /** exactly income - expense */
   savings: Minor;
+  /** transfers with a counterpart outside the scope (internal ones excluded) */
+  transferIn: Minor;
+  transferOut: Minor;
   byCategoryName: Record<string, Minor>;
   byMember: Record<ID, { in: Minor; spent: Minor }>;
 }
@@ -46,7 +49,7 @@ export function scopeBalances(sp: Spaces, upTo: string): Record<Currency, Minor>
 
 export function scopeTotals(sp: Spaces, from: string, to: string): Record<Currency, ScopeTotals> {
   const out: Record<Currency, ScopeTotals> = {};
-  const get = (c: Currency): ScopeTotals => (out[c] ??= { income: 0, expense: 0, savings: 0, byCategoryName: {}, byMember: {} });
+  const get = (c: Currency): ScopeTotals => (out[c] ??= { income: 0, expense: 0, savings: 0, transferIn: 0, transferOut: 0, byCategoryName: {}, byMember: {} });
   for (const c of zeros(sp)) get(c);
   const ids = new Set(sp.map((s) => s.id));
   const inR = (d: string) => d >= from && d <= to;
@@ -69,7 +72,8 @@ export function scopeTotals(sp: Spaces, from: string, to: string): Record<Curren
     }
     for (const t of Object.values(state.transfer)) {
       if (!inR(t.date) || ids.has(t.counterpartSpaceId)) continue; // internal: excluded
-      get(t.currency).savings += t.direction === 'in' ? t.amount : -t.amount;
+      const r = get(t.currency);
+      if (t.direction === 'in') r.transferIn += t.amount; else r.transferOut += t.amount;
     }
   }
   return out;
@@ -156,6 +160,7 @@ export function recent(sp: Spaces, n: number): { spaceId: ID; tx: Tx }[] {
   return all.slice(0, Math.floor(n));
 }
 
+/** `due` lists unpaid recurring/installment items on every day of the range, including past days (no cutoff). */
 export function dayEntries(
   sp: Spaces, from: string, to: string,
 ): Record<string, { txs: { spaceId: ID; tx: Tx }[]; due: UpcomingItem[] }> {

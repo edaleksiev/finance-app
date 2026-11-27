@@ -39,6 +39,8 @@ describe('scope totals/balances', () => {
     expect(t.EUR.income).toBe(100000);
     expect(t.EUR.expense).toBe(2000 + 3000 + 500 + 700);
     expect(t.EUR.savings).toBe(100000 - 6200);
+    expect(t.EUR.transferIn).toBe(0);
+    expect(t.EUR.transferOut).toBe(0);
     expect(t.TRY.expense).toBe(9000);
     expect(t.TRY.income).toBe(0);
     expect(t.EUR.byCategoryName).toEqual({ Food: 5000, uncategorized: 1200 });
@@ -48,18 +50,20 @@ describe('scope totals/balances', () => {
     expect(b.EUR).toBe(100000 - 6200);
     expect(b.TRY).toBe(-9000);
   });
-  it('transfer to out-of-scope space reduces balance and savings, not expense', () => {
+  it('transfer to out-of-scope space reduces balance and is reported as transferOut, not expense or savings', () => {
     const { sp, e1 } = fixture();
     const only = [sp[0]];
     const t = scopeTotals(only, '2026-11-01', '2026-11-30');
     expect(t.EUR.expense).toBe(2000);
-    expect(t.EUR.savings).toBe(100000 - 2000 - 4000);
+    expect(t.EUR.savings).toBe(98000);
+    expect(t.EUR.transferOut).toBe(4000);
+    expect(t.EUR.transferIn).toBe(0);
     expect(scopeBalances(only, '2026-11-30').EUR).toBe(100000 - 2000 - 4000);
     expect(Object.keys(e1.transfer)).toHaveLength(1);
   });
   it('empty spaces give zeros and no NaN', () => {
     const sp: Spaces = [{ id: 'e1', state: mk('e1', 'EUR', 1) }];
-    expect(scopeTotals(sp, '2026-11-01', '2026-11-30').EUR).toEqual({ income: 0, expense: 0, savings: 0, byCategoryName: {}, byMember: {} });
+    expect(scopeTotals(sp, '2026-11-01', '2026-11-30').EUR).toEqual({ income: 0, expense: 0, savings: 0, transferIn: 0, transferOut: 0, byCategoryName: {}, byMember: {} });
     expect(scopeBalances(sp, '2026-11-30')).toEqual({ EUR: 0 });
     expect(scopeTotals([], 'a', 'b')).toEqual({});
     expect(series([], '2026-11-01', '2026-11-03', 'day', 'EUR').every((r) => r.income === 0 && r.expense === 0)).toBe(true);
@@ -94,6 +98,13 @@ describe('series', () => {
     const w = series([{ id: 'e1', state: s }], '2026-11-23', '2026-12-13', 'week', 'EUR');
     expect(w.map((r) => [r.key, r.label, r.expense])).toEqual([
       ['2026-W48', '23.11', 100], ['2026-W49', '30.11', 200], ['2026-W50', '07.12', 0],
+    ]);
+    const sp = [{ id: 'e1', state: s }];
+    const k = (a: string) => series(sp, a, a, 'week', 'EUR')[0].key;
+    expect(k('2026-12-31')).toBe('2026-W53');
+    expect(k('2027-01-04')).toBe('2027-W01');
+    expect(series(sp, '2026-12-28', '2027-01-11', 'week', 'EUR').map((r) => [r.key, r.label])).toEqual([
+      ['2026-W53', '28.12'], ['2027-W01', '04.01'], ['2027-W02', '11.01'],
     ]);
     expect(series([{ id: 'e1', state: s }], '2027-01-01', '2027-01-01', 'week', 'EUR')[0].key).toBe('2026-W53');
   });
@@ -146,6 +157,13 @@ describe('upcoming / dayEntries / remainingDebt / recent', () => {
     expect(u.map((x) => x.date)).toEqual([...u.map((x) => x.date)].sort());
     expect(u.find((x) => x.date < '2026-11-27')).toBeTruthy();
     expect(u.every((x) => x.date >= '2026-10-28' && x.date <= '2026-12-27')).toBe(true);
+  });
+  it('start-day-1 space: window crossing a month boundary lists both months', () => {
+    const a = mk('e1', 'EUR', 1);
+    a.recurring.r = { id: 'r', name: 'Sub', kind: 'expense', amount: 500, currency: 'EUR', dayOfMonth: 3, fromPeriod: '2026-01' };
+    const u = upcoming([{ id: 'e1', state: a }], '2026-11-27', 10);
+    expect(u.filter((x) => x.date >= '2026-11-27').map((x) => x.date)).toEqual(['2026-12-03']);
+    expect(u.map((x) => x.date)).toEqual(['2026-11-03', '2026-12-03']);
   });
   it('dayEntries groups txs and due items per day', () => {
     const sp = f();
