@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'preact/hooks';
+import { useEffect, useRef, useState } from 'preact/hooks';
 import type { Currency } from '../../core/money';
 import { defaultCategories } from '../../domain/defaults';
 import type { ID } from '../../domain/types';
@@ -52,6 +52,14 @@ export function People() {
   const [formErr, setFormErr] = useState<MsgKey | ''>('');
 
   const bp = useBreakpoint();
+  /** the button that opened the invite dialog (its own focus is lost while it is disabled): focus goes back to it */
+  const trigger = useRef<HTMLElement | null>(null);
+  useEffect(() => {
+    if (invite || !trigger.current) return;
+    const el = trigger.current;
+    trigger.current = null;
+    el.focus();
+  }, [invite]);
   const inviteTask = useTask();
   const spaceTask = useTask();
 
@@ -70,6 +78,7 @@ export function People() {
 
   async function newUser() {
     if (!userName.trim()) return setFormErr('err.required');
+    trigger.current = document.activeElement as HTMLElement | null;
     setFormErr('');
     const r = await inviteTask.run(async () => {
       const res = await createInvite(session!, { displayName: userName.trim(), spaceIds: userSpaces });
@@ -84,6 +93,7 @@ export function People() {
   }
 
   async function reset(id: ID, name: string) {
+    trigger.current = document.activeElement as HTMLElement | null;
     const r = await inviteTask.run(async () => {
       const res = await createInvite(session!, { userId: id, displayName: name });
       await engine!.syncOnce();
@@ -134,7 +144,8 @@ export function People() {
 
   return (
     <>
-      {/* while the invite is shown, the page behind it is inert: only the dialog can be read or used */}
+      {/* while the invite is shown, the page behind it is inert: only the dialog can be read or used; it closes
+          only with Done (the code and secret are shown once) */}
       <div class="dash mg mg-people" aria-hidden={invite ? 'true' : undefined} inert={invite ? true : undefined}>
         <div class="dash-head">
           <div>
@@ -292,7 +303,7 @@ export function People() {
         </div>
       </div>
 
-      <Dialog open={!!invite} title={invite ? t('people.inviteTitle', { name: invite.name }) : ''} onClose={() => setInvite(null)} class="pp-invite">
+      <Dialog open={!!invite} dismissible={false} title={invite ? t('people.inviteTitle', { name: invite.name }) : ''} onClose={() => setInvite(null)} class="pp-invite">
         {invite ? (
           <div class="pp-invite-body">
             <h3>{t('people.inviteCode')}</h3>

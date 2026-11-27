@@ -36,7 +36,9 @@ if (args.length === 0) args.push('dashboard');
  * `auth:lock`, `auth:join`, `auth:setup`, `auth:recovery` are shot after locking; `auth:mode` (first-visit device
  * choice) in a fresh, unseeded page. People and Import are admin-only (members are redirected): admin only.
  */
-const routes = args.filter((r) => !r.startsWith('auth:'));
+const routes = args.filter((r) => !r.startsWith('auth:') && !r.startsWith('ui:'));
+/** `ui:invite` (admin): the invite dialog (Reset password for the seeded member) at desktop and iphone. */
+const uiStates = args.filter((r) => r.startsWith('ui:'));
 const authRoutes = args.filter((r) => r.startsWith('auth:'));
 const ADMIN_ONLY = new Set(['people', 'import']);
 const fileName = (route: string) => route.replace(/[{}]/g, '').replace(/[^A-Za-z0-9_-]+/g, '-');
@@ -203,6 +205,23 @@ async function main(): Promise<void> {
           await page.screenshot({ path: file, animations: 'disabled' });
           await page.setViewportSize({ width: vp.width, height: vp.height });
           saved.push(file);
+        }
+      }
+      if (role.name === 'admin' && uiStates.includes('ui:invite')) {
+        for (const vp of VIEWPORTS.filter((v) => v.name === 'desktop' || v.name === 'iphone')) {
+          await page.setViewportSize({ width: vp.width, height: vp.height });
+          await page.evaluate(() => {
+            location.hash = '#/people';
+          });
+          await settle(page);
+          await page.getByRole('button', { name: 'Reset password' }).first().click();
+          await page.getByRole('dialog', { name: /Invite for/ }).waitFor();
+          const file = `${OUT}/ui-invite-${vp.name}-${role.name}.png`;
+          await settle(page);
+          await checkNoOverflow(page, `ui:invite ${vp.name}`);
+          await page.screenshot({ path: file, animations: 'disabled' }); // viewport only: the dialog is fixed
+          saved.push(file);
+          await page.getByRole('dialog').getByRole('button', { name: 'Done' }).click();
         }
       }
       // the printable report at A4 width: as on screen and as printed (print media, light palette)

@@ -66,7 +66,7 @@ describe('people access', () => {
     expect(screen.queryByRole('heading', { level: 2, name: 'Family & spaces' })).toBeNull();
     location.hash = '#/settings';
     expect(await screen.findByRole('heading', { level: 2, name: 'Settings' })).toBeTruthy();
-    expect(screen.queryByText('People and spaces')).toBeNull();
+    expect(screen.queryByRole('link', { name: 'Family & spaces' })).toBeNull();
   });
 
   it('create user shows invite code and secret with the two-channel note', async () => {
@@ -84,6 +84,34 @@ describe('people access', () => {
     // reset password for the new user gives another invite
     fireEvent.click(await screen.findByRole('button', { name: 'Reset password' }));
     expect(await screen.findByText(/two different channels/)).toBeTruthy();
+  });
+
+  it('the invite dialog closes only with Done; focus returns to the trigger', async () => {
+    await open(admin, '#/people');
+    await screen.findByRole('heading', { level: 2, name: 'Family & spaces' });
+    const form = screen.getByRole('heading', { name: 'Create user' }).closest('section')!;
+    fireEvent.input(within(form).getByLabelText('Display name'), { target: { value: 'User B' } });
+    const create = within(form).getByRole('button', { name: 'Create' });
+    create.focus();
+    fireEvent.click(create);
+    const dlg = await screen.findByRole('dialog', { name: 'Invite for User B' });
+    fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
+    const bd = document.querySelector('.k-backdrop')!;
+    fireEvent.pointerDown(bd);
+    fireEvent.click(bd);
+    expect(screen.getByRole('dialog', { name: 'Invite for User B' })).toBe(dlg);
+    expect(within(dlg).queryByRole('button', { name: 'Close' })).toBeNull();
+    fireEvent.click(within(dlg).getByRole('button', { name: 'Done' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await waitFor(() => expect(document.activeElement).toBe(within(form).getByRole('button', { name: 'Create' })));
+    expect(document.querySelector('[inert]')).toBeNull();
+    // reset password: same dialog, focus back on its button
+    const reset = await screen.findByRole('button', { name: 'Reset password' });
+    reset.focus();
+    fireEvent.click(reset);
+    await screen.findByRole('dialog', { name: 'Invite for User B' });
+    fireEvent.click(screen.getByRole('button', { name: 'Done' }));
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Reset password' })));
   });
 
   it('create space with a member who has not joined shows the pending note', async () => {

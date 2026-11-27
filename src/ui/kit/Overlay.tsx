@@ -18,7 +18,12 @@ function unlockScroll(): void {
 }
 
 /** Shared behaviour of Modal and Sheet: focus in/out, Esc, Tab trap, backdrop click, body scroll lock. */
-export function Overlay(p: { open: boolean; title: string; onClose: () => void; kind: 'modal' | 'sheet'; class?: string; children?: ComponentChildren }) {
+/**
+ * `dismissible={false}` (dialogs that show a one-time secret): Esc and a backdrop click do nothing and there is
+ * no close button; the dialog's own action (e.g. "Done") is the only way out.
+ */
+export function Overlay(p: { open: boolean; title: string; onClose: () => void; kind: 'modal' | 'sheet'; dismissible?: boolean; class?: string; children?: ComponentChildren }) {
+  const dismissible = p.dismissible !== false;
   const panel = useRef<HTMLDivElement>(null);
   const backdrop = useRef<HTMLDivElement>(null);
   const downOnBackdrop = useRef(false);
@@ -65,7 +70,7 @@ export function Overlay(p: { open: boolean; title: string; onClose: () => void; 
   const onKeyDown = (e: KeyboardEvent) => {
     if (e.key === 'Escape') {
       e.stopPropagation();
-      onClose.current();
+      if (dismissible) onClose.current();
       return;
     }
     if (e.key !== 'Tab' || !panel.current) return;
@@ -91,15 +96,17 @@ export function Overlay(p: { open: boolean; title: string; onClose: () => void; 
         downOnBackdrop.current = e.target === e.currentTarget;
       }}
       onClick={(e) => {
-        if (e.target === e.currentTarget && downOnBackdrop.current) onClose.current();
+        if (dismissible && e.target === e.currentTarget && downOnBackdrop.current) onClose.current();
         downOnBackdrop.current = false;
       }} onKeyDown={onKeyDown}>
       <div ref={panel} class={`k-${p.kind}${p.class ? ' ' + p.class : ''}`} role="dialog" aria-modal="true" aria-label={p.title} tabIndex={-1}>
         <header class="k-overlay-head">
           <h2>{p.title}</h2>
-          <button type="button" class="k-icon-btn" aria-label={t('common.close')} onClick={() => onClose.current()}>
-            <Icon name="close" />
-          </button>
+          {dismissible ? (
+            <button type="button" class="k-icon-btn" aria-label={t('common.close')} onClick={() => onClose.current()}>
+              <Icon name="close" />
+            </button>
+          ) : null}
         </header>
         <div class="k-overlay-body">{p.children}</div>
       </div>

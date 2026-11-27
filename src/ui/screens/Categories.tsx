@@ -81,7 +81,7 @@ export function Categories(p: ScreenCtx & { spaceId: ID }) {
           ) : (
             <ul class="cat-chips">
               {cats.map((c) => (
-                <li key={c.id} class={`cat-chip${c.archived ? ' archived' : ''}`} style={{ '--cat': c.color }}>
+                <li key={c.id} class={`cat-chip${c.archived ? ' archived' : ''}`} style={{ '--cat': c.color }} title={c.name}>
                   <span class="cat-chip-icon" aria-hidden="true">{c.icon}</span>
                   <span class="cat-chip-name">{c.name}</span>
                   {c.archived ? <Badge tone="muted">{t('cat.archivedTag')}</Badge> : null}
@@ -137,6 +137,7 @@ export function Categories(p: ScreenCtx & { spaceId: ID }) {
         return (
           <Card key={currency} title={t('cat.history')} subtitle={currency} class="mg-table cat-hist">
             <Table
+              rowHeader
               empty={t('cat.none')}
               columns={columns}
               rowProps={(i) => ({ key: cats[i].id, testId: first ? `cat-${cats[i].id}` : undefined, class: cats[i].archived ? 'archived' : undefined })}

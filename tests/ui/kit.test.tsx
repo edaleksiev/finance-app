@@ -262,3 +262,31 @@ describe('Table on narrow screens', () => {
     expect(css).toMatch(/@media \(max-width: 899\.98px\) \{ \.k-table thead/);
   });
 });
+
+describe('non-dismissible overlays (one-time secrets)', () => {
+  for (const [name, C] of [['Modal', Modal], ['Sheet', Sheet]] as const) {
+    it(`${name} dismissible=false: Esc and backdrop do nothing, no close button`, () => {
+      const onClose = vi.fn();
+      const { container } = render(<C open title="T" dismissible={false} onClose={onClose}><button>Done</button></C>);
+      fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
+      const bd = container.querySelector('.k-backdrop')!;
+      fireEvent.pointerDown(bd);
+      fireEvent.click(bd);
+      expect(onClose).not.toHaveBeenCalled();
+      expect(screen.queryByRole('button', { name: 'Close' })).toBeNull();
+      expect(screen.getByRole('dialog')).toBeTruthy();
+    });
+  }
+});
+
+describe('Table row header', () => {
+  it('rowHeader renders the first column as th scope=row, labelled for narrow screens', () => {
+    const { container } = render(<Table rowHeader columns={[{ key: 'a', header: 'Name' }, { key: 'b', header: 'Amount' }]} rows={[{ a: 'x', b: '1' }]} empty="-" />);
+    const th = container.querySelector('tbody th')!;
+    expect(th.getAttribute('scope')).toBe('row');
+    expect(th.getAttribute('data-label')).toBe('Name');
+    expect(th.textContent).toBe('x');
+    expect(container.querySelectorAll('tbody td')).toHaveLength(1);
+    expect(screen.getByRole('rowheader', { name: 'x' })).toBeTruthy();
+  });
+});

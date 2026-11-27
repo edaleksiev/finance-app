@@ -756,13 +756,13 @@
 .mg-rate { font-weight: 600; color: var(--purple-text); white-space: nowrap; font-variant-numeric: tabular-nums; }
 
 /* tables in management cards */
-.mg-table .k-table th { padding: 0 12px 10px; letter-spacing: 0.04em; text-transform: uppercase; }
-.mg-table .k-table td { padding: 10px 12px; vertical-align: middle; }
+.mg-table .k-table thead th { padding: 0 12px 10px; letter-spacing: 0.04em; text-transform: uppercase; }
+.mg-table .k-table td, .mg-table .k-table tbody th { padding: 10px 12px; vertical-align: middle; }
 .mg-table .k-table th:first-child, .mg-table .k-table td:first-child { padding-left: 0; }
 .mg-table .k-table th:last-child, .mg-table .k-table td:last-child { padding-right: 0; }
-.mg-table .k-table tbody tr:last-child td { border-bottom: 0; }
-.mg-table .k-table tbody tr:hover td { background: color-mix(in srgb, var(--blue) 4%, transparent); }
-.mg-table .k-table tr.editing td { background: color-mix(in srgb, var(--blue) 8%, transparent); }
+.mg-table .k-table tbody tr:last-child > * { border-bottom: 0; }
+.mg-table .k-table tbody tr:hover > * { background: color-mix(in srgb, var(--blue) 4%, transparent); }
+.mg-table .k-table tr.editing > * { background: color-mix(in srgb, var(--blue) 8%, transparent); }
 .mg-table .k-table td.mg-act { white-space: nowrap; }
 .mg-table th.mg-act { font-size: 0; }
 .mg-table .k-table-empty { padding: 24px 16px; }
@@ -875,7 +875,7 @@
 /* copy boxes (secrets) */
 .copybox { display: grid; gap: 8px; margin: 10px 0; }
 .copybox textarea { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 13px; line-height: 1.5; word-break: break-all; }
-.copybox button { justify-self: start; min-height: 44px; padding: 0 16px; border-radius: 10px; font-weight: 600; background: var(--navy); border-color: var(--navy); color: #fff; }
+.copybox button { justify-self: start; min-height: 44px; font-size: var(--fs-14); padding: 0 16px; border-radius: 10px; font-weight: 600; background: var(--navy); border-color: var(--navy); color: #fff; }
 :root[data-theme='dark'] .copybox button { background: var(--blue); border-color: var(--blue); color: var(--accent-fg); }
 
 @media (min-width: 1100px) and (max-width: 1599.98px) {
@@ -894,12 +894,12 @@
 @media (max-width: 899.98px) {
   .mg-table .k-table tr { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 12px; padding: 12px 0; }
   .mg-table .k-table tbody tr:last-child { border-bottom: 0; }
-  .mg-table .k-table td { flex-direction: column; align-items: flex-start; gap: 2px; padding: 0; text-align: left; }
-  .mg-table .k-table td::before { max-width: none; font-size: 11px; letter-spacing: 0.03em; text-transform: uppercase; }
-  .mg-table .k-table td.c-name, .mg-table .k-table td.mg-act { grid-column: 1 / -1; }
-  .mg-table .k-table td.c-name::before, .mg-table .k-table td.mg-act::before { content: none; }
+  .mg-table .k-table td, .mg-table .k-table tbody th { flex-direction: column; align-items: flex-start; gap: 2px; padding: 0; text-align: left; }
+  .mg-table .k-table td::before, .mg-table .k-table tbody th::before { max-width: none; font-size: 11px; letter-spacing: 0.03em; text-transform: uppercase; }
+  .mg-table .k-table .c-name, .mg-table .k-table td.mg-act { grid-column: 1 / -1; }
+  .mg-table .k-table .c-name::before, .mg-table .k-table td.mg-act::before { content: none; }
   .mg-table .k-table td.mg-act { align-items: flex-end; }
-  .mg-table .k-table td > * { max-width: 100%; }
+  .mg-table .k-table tbody > tr > * > * { max-width: 100%; }
   .cat-hist .k-table tr, .mg-import-table .k-table tr { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .cat-hist .k-table .c-name { min-width: 0; }
   /* payments: date, amount and the delete button on one line; the confirmation takes its own line */
@@ -915,7 +915,7 @@
   .mg-rec-table .k-table td.mg-act:has(.mg-confirm) { grid-column: 1 / -1; grid-row: auto; }
   .cat-hist .k-table tr, .mg-import-table .k-table tr { grid-template-columns: repeat(6, minmax(0, 1fr)); }
   /* categories: name and its actions share the first line */
-  .cat-hist .k-table td.c-name { grid-column: 1 / 5; grid-row: 1; }
+  .cat-hist .k-table .c-name { grid-column: 1 / 5; grid-row: 1; }
   .cat-hist .k-table td.mg-act { grid-column: 5 / -1; grid-row: 1; justify-content: center; }
 }
 @media (max-width: 699.98px) {
@@ -1018,3 +1018,4 @@
 .auth-card > .langswitch select { width: auto; }
 .auth .auth-token { margin-top: 20px; padding-top: 16px; border-top: 1px solid var(--line); }
 .mg-fields .mg-pair.cat-pair { grid-column: auto; }
+.pp-invite-body .note { margin: 0; font-size: var(--fs-14); }
