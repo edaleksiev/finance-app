@@ -6,7 +6,7 @@ import { getState } from '../store';
  * Big numeric field; the raw text is parsed by the caller with parseAmount. With `currency`, a line below
  * echoes how the text is read ("Reads as 0,50 €"), so "0,500" or "1.234" surprises show before saving.
  */
-export function AmountInput(p: { label: string; value: string; onInput: (v: string) => void; big?: boolean; currency?: Currency; format?: NumberFormat }) {
+export function AmountInput(p: { label: string; value: string; onInput: (v: string) => void; big?: boolean; autofocus?: boolean; currency?: Currency; format?: NumberFormat }) {
   const parsed = p.currency && p.value.trim() !== '' ? parseAmount(p.value) : null;
   return (
     <div class="field">
@@ -18,6 +18,7 @@ export function AmountInput(p: { label: string; value: string; onInput: (v: stri
           inputMode="decimal"
           autoComplete="off"
           placeholder="0"
+          data-autofocus={p.autofocus ? '' : undefined}
           value={p.value}
           onInput={(e) => p.onInput(e.currentTarget.value)}
         />

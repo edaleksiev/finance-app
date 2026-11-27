@@ -18,10 +18,9 @@ import { Debts } from './screens/Debts';
 import { Import } from './screens/Import';
 import { Join } from './screens/Join';
 import { Lock, ModeChoice } from './screens/Lock';
-import { QuickAdd } from './screens/QuickAdd';
 import { Recurring } from './screens/Recurring';
 import { Setup } from './screens/Setup';
-import { TxList } from './screens/TxList';
+import { Transactions } from './screens/Transactions';
 
 const OPEN = new Set(['lock', 'setup', 'join']);
 
@@ -29,8 +28,6 @@ const OPEN = new Set(['lock', 'setup', 'join']);
 const TITLES: Record<string, MsgKey> = {
   dashboard: 'nav.dashboard',
   transactions: 'nav.transactions',
-  tx: 'nav.transactions',
-  add: 'home.add',
   calendar: 'nav.calendar',
   reports: 'nav.reports',
   debts: 'nav.loans',
@@ -78,7 +75,16 @@ export function App() {
 
   useEffect(() => {
     if (route.name === 'dashboard' && route.params.spaceId && spaceOk) setScope({ kind: 'space', spaceId: route.params.spaceId });
-  }, [route.name, route.params.spaceId, spaceOk]);
+    // old per-space add form and list: scope to that space, then the transactions page (form open for add)
+    if ((route.name === 'add' || route.name === 'tx') && spaceOk) {
+      setScope({ kind: 'space', spaceId: route.params.spaceId });
+      const qs = new URLSearchParams();
+      if (route.name === 'add') qs.set('add', '1');
+      if (route.query.category) qs.set('category', route.query.category);
+      const s = qs.toString();
+      go('/transactions' + (s ? '?' + s : ''));
+    }
+  }, [route.name, route.params.spaceId, spaceOk, route.query.category]);
 
   useEffect(() => {
     if (locked && app.configured) go('/lock');
@@ -86,8 +92,7 @@ export function App() {
     else if (leave || rootLike || strayed) go('/dashboard');
   }, [locked, leave, rootLike, strayed, app.configured, signedIn, route.name, admin]);
 
-  // Transactions shows the scope's space until the multi-space view lands (scope "All" → first held space)
-  const scoped = app.session ? resolveScope(app.scope, app.session).spaceIds[0] : undefined;
+  const scopeIds = app.session ? resolveScope(app.scope, app.session).spaceIds : [];
   let body;
   let shell = signedIn && !leave;
   if (!signedIn && !app.configured) body = <ModeChoice />; // device type first, then the requested route
@@ -96,15 +101,13 @@ export function App() {
   else if (route.name === 'setup') body = <Setup />;
   else if (route.name === 'join') body = <Join />;
   else if (route.name === 'dashboard' && !route.params.spaceId) body = <Dashboard />;
-  else if (route.name === 'transactions') body = scoped ? <TxList key={scoped} spaceId={scoped} /> : <Empty icon="transactions" text={t('home.noSpaces')} />;
+  else if (route.name === 'transactions') body = scopeIds.length > 0 ? <Transactions key={scopeIds.join(',')} /> : <Empty icon="transactions" text={t('home.noSpaces')} />;
   else if (route.name === 'calendar') body = <Soon icon="calendar" />;
   else if (route.name === 'reports') body = <Soon icon="reports" />;
   else if (route.name === 'reportsPrint') {
     body = <Soon icon="reports" />;
     shell = false; // print layout: no navigation around it
   } else if (route.name === 'more') body = <MorePage />;
-  else if (route.name === 'add' && spaceOk) body = <QuickAdd spaceId={route.params.spaceId} />;
-  else if (route.name === 'tx' && spaceOk) body = <TxList key={route.params.spaceId} spaceId={route.params.spaceId} initialCategory={route.query.category} />;
   else if (route.name === 'categories' && spaceOk) body = <Categories key={route.params.spaceId} spaceId={route.params.spaceId} />;
   else if (route.name === 'debts' && spaceOk) body = <Debts key={route.params.spaceId + (route.query.id ?? '')} spaceId={route.params.spaceId} debtId={route.query.id} />;
   else if (route.name === 'recurring' && spaceOk) body = <Recurring key={route.params.spaceId} spaceId={route.params.spaceId} />;

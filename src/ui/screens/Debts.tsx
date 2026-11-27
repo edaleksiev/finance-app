@@ -4,6 +4,7 @@ import { formatAmount, parseAmount, type Currency } from '../../core/money';
 import { periodOf, todayISO } from '../../core/period';
 import { backfillPayments, debtProgress, scheduleDates } from '../../domain/debts';
 import type { Debt, ID, SpaceState } from '../../domain/types';
+import { debtRecurringLink } from '../../domain/debtLink';
 import { t } from '../../i18n';
 import { AmountInput, CurrencySelect, plainAmount } from '../components/Amount';
 import { parseInt10, useSaver, validDate } from '../components/forms';
@@ -216,16 +217,8 @@ function DebtDetail(p: { ctx: C; spaceId: ID; state: SpaceState; debtId: ID; bas
   const minor = parseAmount(amount);
   const valid = validDate(date) && minor !== null && minor > 0;
 
-  const startDay = state.meta?.periodStartDay ?? 1;
   /** Active, still-unpaid recurring item of this debt for the payment's period, if any. */
-  const linkFor = (d: string) => {
-    const key = periodOf(d, startDay).key;
-    const rec = Object.values(state.recurring).find(
-      (r) => r.debtId === debt.id && r.fromPeriod <= key && (r.toPeriod === undefined || r.toPeriod >= key),
-    );
-    if (!rec || Object.values(state.tx).some((x) => x.recurringId === rec.id && x.recurringPeriod === key)) return {};
-    return { recurringId: rec.id, recurringPeriod: key };
-  };
+  const linkFor = (d: string) => debtRecurringLink(state, debt.id, d);
   const addPayment = async () => {
     setTried(true);
     if (!valid) return;

@@ -7,7 +7,8 @@ import { balances } from '../../domain/balances';
 import { dueList, primaryCurrency, type DueItem } from '../../domain/due';
 import { forecastEnd } from '../../domain/forecast';
 import type { ID, SpaceState, Tx } from '../../domain/types';
-import { getLang, t } from '../../i18n';
+import { t } from '../../i18n';
+import { dayMonth, fmtDate, monthYear, utc } from '../format';
 import { BarPairs } from '../charts/BarPairs';
 import { Donut } from '../charts/Donut';
 import { BackupReminder } from '../components/BackupReminder';
@@ -21,8 +22,7 @@ import { Empty } from '../kit/Empty';
 import { Segmented } from '../kit/Segmented';
 import { StatCard } from '../kit/StatCard';
 import { go } from '../router';
-import { spaceHref, spaceTarget, type NavEntry } from '../shell/nav';
-import { SpaceChooser } from '../shell/SpaceChooser';
+import { spaceHref } from '../shell/nav';
 import { initials } from '../shell/TopBar';
 import { setScope } from '../store';
 
@@ -34,14 +34,6 @@ const AVATAR_TONES = ['var(--blue-text)', 'var(--purple-text)', 'var(--green-tex
 
 type Range = 'period' | 'weeks' | 'year';
 
-const locale = () => (getLang() === 'tr' ? 'tr-TR' : 'en-GB');
-const utc = (iso: string) => {
-  const [y, m, d] = iso.split('-').map(Number);
-  return new Date(Date.UTC(y, m - 1, d));
-};
-const fmtDate = (iso: string, o: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat(locale(), { ...o, timeZone: 'UTC' }).format(utc(iso));
-const dayMonth = (iso: string) => fmtDate(iso, { day: 'numeric', month: 'short' });
-const monthYear = (iso: string) => fmtDate(iso, { month: 'long', year: 'numeric' });
 /** Monday of the ISO week of `iso`. */
 const mondayOf = (iso: string) => addDays(iso, -((utc(iso).getUTCDay() + 6) % 7));
 
@@ -61,7 +53,6 @@ export function Dashboard(p: ScreenCtx) {
   const bp = useBreakpoint();
   const [pick, setPick] = useState<Currency | null>(null);
   const [range, setRange] = useState<Range>('period');
-  const [choice, setChoice] = useState<NonNullable<NavEntry['choose']> | null>(null);
   const inflight = useRef(false);
   const [busy, setBusy] = useState('');
   const [err, setErr] = useState(false);
@@ -89,11 +80,7 @@ export function Dashboard(p: ScreenCtx) {
       ? forecastEnd(single.state, per, today, cur, single.state.meta?.periodStartDay ?? 1).projected
       : null;
 
-  const addTarget = spaceTarget('add', spaceIds);
-  const add = () => {
-    if (addTarget?.href) go(addTarget.href.slice(1));
-    else if (addTarget?.choose) setChoice(addTarget.choose);
-  };
+  const add = () => go('/transactions?add=1');
 
   const pay = async (it: DueItem) => {
     const rec = it.recurring;
@@ -162,7 +149,7 @@ export function Dashboard(p: ScreenCtx) {
           {currencies.length > 1 ? (
             <Segmented label={t('dash.currencyPick')} value={cur} options={currencies.map((c) => ({ value: c, label: c }))} onChange={setPick} />
           ) : null}
-          {addTarget ? (
+          {spaceIds.length > 0 ? (
             <Button class="dash-add" onClick={add}>
               <Icon name="plus" size={18} />
               {t('home.add')}
@@ -375,7 +362,6 @@ export function Dashboard(p: ScreenCtx) {
         )}
       </Card>
 
-      <SpaceChooser phone={bp === 'phone'} choice={choice} engine={engine} onClose={() => setChoice(null)} />
     </div>
   );
 }

@@ -138,7 +138,8 @@ async function main(): Promise<void> {
     await shot(page, 'add-expense');
     await page.getByRole('button', { name: 'Save', exact: true }).click();
     await page.getByText('Saved', { exact: true }).waitFor();
-    await page.getByRole('main').getByRole('link', { name: 'Transactions' }).click();
+    // the form stays open for the next entry; closing it shows the list behind it
+    await page.getByRole('dialog', { name: 'Add transaction' }).getByRole('button', { name: 'Close' }).click();
     await page.getByText(/23[.,]40/).first().waitFor();
     await shot(page, 'tx-list');
 

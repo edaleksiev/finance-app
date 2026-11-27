@@ -1,0 +1,338 @@
+// @vitest-environment jsdom
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/preact';
+import { Transactions } from '../../src/ui/screens/Transactions';
+import { resetStoreForTests, setScope } from '../../src/ui/store';
+import { setLang } from '../../src/i18n';
+import type { ScreenSession } from '../../src/ui/ctx';
+import { fakeEngine, metaEv, put, session } from './fake';
+
+const members = [{ userId: 'u1', displayName: 'User A' }, { userId: 'u2', displayName: 'User B' }];
+const tx = (id: string, date: string, amount: number, extra: Record<string, unknown> = {}) =>
+  put('tx', id, { kind: 'expense', date, amount, currency: 'USD', enteredBy: 'u1', ...extra });
+
+function width(w: number) {
+  Object.defineProperty(window, 'innerWidth', { value: w, configurable: true, writable: true });
+  window.dispatchEvent(new Event('resize'));
+}
+
+beforeEach(() => {
+  setLang('en');
+  resetStoreForTests();
+  location.hash = '#/transactions';
+  width(390);
+  vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-11-10T12:00:00') });
+});
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+});
+
+const setup = () =>
+  fakeEngine({
+    s1: [
+      metaEv({ id: 's1', name: 'Space 1', currencies: ['USD'], baseCurrency: 'USD', periodStartDay: 1, members }),
+      put('category', 'c1', { name: 'Food', icon: 'F', color: '#fff' }),
+      put('category', 'c2', { name: 'Fuel', icon: 'G', color: '#fff' }),
+      tx('t1', '2026-11-02', 1000, { categoryId: 'c1', note: 'first' }),
+      tx('t2', '2026-11-05', 2000, { note: 'second', enteredBy: 'u2' }),
+      tx('t3', '2026-11-05', 3000, { note: 'third' }),
+      put('tx', 't4', { kind: 'income', date: '2026-11-08', amount: 5000, currency: 'USD', enteredBy: 'u1' }),
+      tx('old', '2026-10-05', 700, { note: 'old' }),
+    ],
+  });
+const view = (engine: ReturnType<typeof fakeEngine>['engine'], s: ScreenSession = session(['s1'])) => render(<Transactions engine={engine} session={s} />);
+/** Opens the edit dialog of a row (its first button: the row itself on a phone, the description in the table). */
+const openRow = (id: string) => fireEvent.click(within(screen.getByTestId(`tx-${id}`)).getAllByRole('button')[0]);
+const dayHeads = () => screen.getAllByRole('heading', { level: 3 }).map((h) => h.querySelector('time')?.getAttribute('datetime'));
+
+describe('Transactions (migrated from TxList)', () => {
+  it('groups by day newest first within the period and shows names', () => {
+    const { engine } = setup();
+    view(engine);
+    expect(dayHeads()).toEqual(['2026-11-08', '2026-11-05', '2026-11-02']);
+    expect(screen.queryByText('old')).toBeNull();
+    expect(screen.getAllByText('Visible to: User A, User B').length).toBe(4);
+    expect(screen.getAllByText('By User B').length).toBe(1);
+    fireEvent.click(screen.getByLabelText('Previous period'));
+    expect(screen.getByText('old')).toBeTruthy();
+  });
+
+  it('filters by text and type', () => {
+    const { engine } = setup();
+    view(engine);
+    fireEvent.input(screen.getByLabelText('Search notes'), { target: { value: 'SEC' } });
+    expect(screen.getByText('second')).toBeTruthy();
+    expect(screen.queryByText('first')).toBeNull();
+    fireEvent.input(screen.getByLabelText('Search notes'), { target: { value: '' } });
+    fireEvent.change(screen.getByLabelText('Type'), { target: { value: 'income' } });
+    expect(screen.queryByText('first')).toBeNull();
+    expect(screen.getAllByTestId(/^tx-/).length).toBe(1);
+  });
+
+  it('bulk set category emits one patch per selected tx', async () => {
+    const { engine, calls } = setup();
+    view(engine);
+    fireEvent.click(screen.getByRole('button', { name: 'Select' }));
+    for (const id of ['t2', 't3']) fireEvent.click(within(screen.getByTestId(`tx-${id}`)).getByRole('checkbox'));
+    fireEvent.change(screen.getByLabelText('Set category'), { target: { value: 'c2' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
+    await waitFor(() => expect(calls.length).toBe(2));
+    expect(calls.map((c) => c.e)).toEqual([
+      { op: 'patch', type: 'tx', key: 't2', data: { categoryId: 'c2' } },
+      { op: 'patch', type: 'tx', key: 't3', data: { categoryId: 'c2' } },
+    ]);
+  });
+
+  it('edit patches only changed fields; delete needs an in-page confirm', async () => {
+    const { engine, calls } = setup();
+    const confirm = vi.spyOn(window, 'confirm');
+    view(engine);
+    openRow('t1');
+    const dlg = screen.getByRole('dialog');
+    expect((within(dlg).getByRole('button', { name: 'Save changes' }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.input(within(dlg).getAllByRole('textbox')[0], { target: { value: '12,50' } });
+    fireEvent.click(within(dlg).getByRole('button', { name: 'Save changes' }));
+    await waitFor(() => expect(calls.length).toBe(1));
+    expect(calls[0].e).toEqual({ op: 'patch', type: 'tx', key: 't1', data: { amount: 1250 } });
+
+    openRow('t1');
+    fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+    expect(calls.length).toBe(1);
+    fireEvent.click(screen.getByRole('button', { name: 'Yes, delete' }));
+    await waitFor(() => expect(calls.length).toBe(2));
+    expect(calls[1].e).toEqual({ op: 'del', type: 'tx', key: 't1' });
+    expect(confirm).not.toHaveBeenCalled();
+  });
+});
+
+describe('Transactions robustness (migrated)', () => {
+  it('bulk failure shows an error, keeps selection, no unhandled rejection', async () => {
+    const { engine, calls, failAttempts } = setup();
+    failAttempts(1);
+    const unhandled = vi.fn();
+    process.on('unhandledRejection', unhandled);
+    view(engine);
+    fireEvent.click(screen.getByRole('button', { name: 'Select' }));
+    for (const id of ['t2', 't3']) fireEvent.click(within(screen.getByTestId(`tx-${id}`)).getByRole('checkbox'));
+    fireEvent.change(screen.getByLabelText('Set category'), { target: { value: 'c2' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
+    expect(await screen.findByRole('alert')).toBeTruthy();
+    expect(screen.getByText('2 selected')).toBeTruthy();
+    await new Promise((r) => setTimeout(r, 0));
+    process.off('unhandledRejection', unhandled);
+    expect(unhandled).not.toHaveBeenCalled();
+    expect(calls.length).toBe(0);
+  });
+
+  it('edit save failure keeps the sheet open with an error; double click saves once', async () => {
+    const { engine, calls, failAttempts } = setup();
+    failAttempts(1);
+    view(engine);
+    openRow('t1');
+    const dlg = screen.getByRole('dialog');
+    fireEvent.input(within(dlg).getAllByRole('textbox')[0], { target: { value: '12,50' } });
+    fireEvent.click(within(dlg).getByRole('button', { name: 'Save changes' }));
+    expect(await within(dlg).findByRole('alert')).toBeTruthy();
+    expect(screen.queryByRole('dialog')).toBeTruthy();
+    const b = within(dlg).getByRole('button', { name: 'Save changes' });
+    fireEvent.click(b);
+    fireEvent.click(b);
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(calls.length).toBe(1);
+  });
+
+  it('transfer delete retry finishes the missing counterpart del', async () => {
+    const m = [{ userId: 'u1', displayName: 'User A' }];
+    const { engine, calls, failAttempts } = fakeEngine({
+      s1: [
+        metaEv({ id: 's1', name: 'Space 1', currencies: ['USD'], baseCurrency: 'USD', periodStartDay: 1, members: m }),
+        put('transfer', 'l1', { transferId: 'T', direction: 'out', counterpartSpaceId: 's2', date: '2026-11-03', amount: 1000, currency: 'USD', enteredBy: 'u1' }),
+      ],
+      s2: [
+        metaEv({ id: 's2', name: 'Space 2', currencies: ['USD'], baseCurrency: 'USD', periodStartDay: 1, members: m }),
+        put('transfer', 'l2', { transferId: 'T', direction: 'in', counterpartSpaceId: 's1', date: '2026-11-03', amount: 1000, currency: 'USD', enteredBy: 'u1' }),
+      ],
+    });
+    failAttempts(2);
+    setScope({ kind: 'space', spaceId: 's1' });
+    view(engine, session(['s1', 's2']));
+    openRow('l1');
+    fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Yes, delete' }));
+    expect(await screen.findByRole('alert', {}, { timeout: 2000 })).toBeTruthy();
+    expect(screen.getByRole('dialog')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Yes, delete' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(engine.state('s2').transfer['l2']).toBeUndefined();
+    expect(engine.state('s1').transfer['l1']).toBeUndefined();
+    expect(calls.filter((c) => c.spaceId === 's2').length).toBe(1);
+  });
+
+  it('clears the selection when a filter changes', () => {
+    const { engine } = setup();
+    view(engine);
+    fireEvent.click(screen.getByRole('button', { name: 'Select' }));
+    fireEvent.click(within(screen.getByTestId('tx-t2')).getByRole('checkbox'));
+    expect(screen.getByText('1 selected')).toBeTruthy();
+    fireEvent.input(screen.getByLabelText('Search notes'), { target: { value: 'x' } });
+    expect(screen.getByText('0 selected')).toBeTruthy();
+  });
+
+  it('starts filtered by the category param (migrated from the routing test)', () => {
+    location.hash = '#/transactions?category=c2';
+    const { engine } = setup();
+    view(engine);
+    expect(screen.queryAllByTestId(/^tx-/).length).toBe(0);
+    cleanup();
+    location.hash = '#/transactions?category=c1';
+    view(engine);
+    expect(screen.getAllByTestId(/^tx-/).map((r) => r.dataset.testid)).toEqual(['tx-t1']);
+  });
+});
+
+/** Two spaces in different currencies, plus the admin space, for the scope tests. */
+const multi = () =>
+  fakeEngine({
+    adm: [metaEv({ id: 'adm', name: 'Admin', kind: 'admin', currencies: ['USD'], baseCurrency: 'USD', periodStartDay: 1, members })],
+    s1: [
+      metaEv({ id: 's1', name: 'Space 1', currencies: ['USD'], baseCurrency: 'USD', periodStartDay: 1, members }),
+      put('category', 'c1', { name: 'Food', icon: 'F', color: '#fff' }),
+      tx('t1', '2026-11-02', 1000, { categoryId: 'c1', note: 'first' }),
+      put('tx', 'i1', { kind: 'income', date: '2026-11-03', amount: 9000, currency: 'USD', enteredBy: 'u1', note: 'pay' }),
+      put('transfer', 'o1', { transferId: 'T', direction: 'out', counterpartSpaceId: 's2', date: '2026-11-04', amount: 500, currency: 'USD', enteredBy: 'u1' }),
+    ],
+    s2: [
+      metaEv({ id: 's2', name: 'Space 2', currencies: ['EUR'], baseCurrency: 'EUR', periodStartDay: 1, members }),
+      put('category', 'k1', { name: 'Food', icon: 'F', color: '#fff' }),
+      put('tx', 'e1', { kind: 'expense', date: '2026-11-06', amount: 4000, currency: 'EUR', enteredBy: 'u2', categoryId: 'k1', note: 'euro shop' }),
+    ],
+  });
+
+describe('Transactions scope', () => {
+  it('All: rows of every scope space; the space filter lists scope spaces only', () => {
+    const { engine } = multi();
+    view(engine, session(['s1', 's2', 'adm']));
+    expect(screen.getAllByTestId(/^tx-/).length).toBe(4);
+    const opts = within(screen.getByLabelText('Space')).getAllByRole('option').map((o) => o.textContent);
+    expect(opts).toEqual(['Space: All', 'Space 1', 'Space 2']);
+    fireEvent.change(screen.getByLabelText('Space'), { target: { value: 's2' } });
+    expect(screen.getAllByTestId(/^tx-/).map((r) => r.dataset.testid)).toEqual(['tx-e1']);
+  });
+
+  it('single-space scope: only that space, no space filter', () => {
+    setScope({ kind: 'space', spaceId: 's2' });
+    const { engine } = multi();
+    view(engine, session(['s1', 's2', 'adm']));
+    expect(screen.getAllByTestId(/^tx-/).map((r) => r.dataset.testid)).toEqual(['tx-e1']);
+    expect(screen.queryByLabelText('Space')).toBeNull();
+  });
+
+  it('summary: income, expenses and transfers per currency, never summed; count of the filter', () => {
+    const { engine } = multi();
+    view(engine, session(['s1', 's2']));
+    expect(screen.getByTestId('sum-income').textContent).toContain('90,00 USD');
+    const exp = screen.getByTestId('sum-expense').textContent!;
+    expect(exp).toContain('10,00 USD');
+    expect(exp).toContain('40,00 €');
+    expect(screen.getByTestId('sum-transfer').textContent).toContain('5,00 USD');
+    expect(screen.getByTestId('sum-count').textContent).toContain('4');
+    fireEvent.change(screen.getByLabelText('Type'), { target: { value: 'expense' } });
+    expect(screen.getByTestId('sum-count').textContent).toContain('2');
+    expect(document.body.textContent).not.toContain('NaN');
+  });
+
+  it('a member never sees a space they do not hold', () => {
+    const { engine } = multi();
+    const m: ScreenSession = { userId: 'u2', keyring: { spaceIds: () => ['s2'] }, keyFile: {} };
+    setScope({ kind: 'space', spaceId: 's1' }); // stale or hand-made scope
+    view(engine, m);
+    expect(screen.getAllByTestId(/^tx-/).map((r) => r.dataset.testid)).toEqual(['tx-e1']);
+    expect(screen.queryByText('first')).toBeNull();
+  });
+
+  it('a transfer from a space the user does not hold does not name it', () => {
+    const { engine } = fakeEngine({
+      s2: [
+        metaEv({ id: 's2', name: 'Space 2', currencies: ['USD'], baseCurrency: 'USD', periodStartDay: 1, members }),
+        put('transfer', 'in1', { transferId: 'T', direction: 'in', counterpartSpaceId: 'hidden-space', date: '2026-11-04', amount: 500, currency: 'USD', enteredBy: 'u1' }),
+      ],
+    });
+    view(engine, { userId: 'u2', keyring: { spaceIds: () => ['s2'] }, keyFile: {} });
+    expect(screen.getByText('with another space')).toBeTruthy();
+    expect(document.body.textContent).not.toContain('hidden-space');
+  });
+
+  it('bulk select stays within one space', () => {
+    const { engine } = multi();
+    view(engine, session(['s1', 's2']));
+    fireEvent.click(screen.getByRole('button', { name: 'Select' }));
+    fireEvent.click(within(screen.getByTestId('tx-e1')).getByRole('checkbox'));
+    expect((within(screen.getByTestId('tx-t1')).getByRole('checkbox') as HTMLInputElement).disabled).toBe(true);
+    const opts = within(screen.getByLabelText('Set category')).getAllByRole('option').map((o) => (o as HTMLOptionElement).value);
+    expect(opts).toEqual(['', 'k1']);
+  });
+
+  it('empty vault renders without errors or NaN', () => {
+    const { engine } = fakeEngine({ s1: [metaEv({ id: 's1', name: 'Space 1', currencies: ['EUR'], baseCurrency: 'EUR', periodStartDay: 1, members })] });
+    view(engine);
+    expect(screen.getByText('No transactions in this period.')).toBeTruthy();
+    expect(document.body.textContent).not.toContain('NaN');
+  });
+});
+
+describe('Transactions layout and form', () => {
+  it('desktop: a table with the columns; single space hides the Space column', () => {
+    width(1440);
+    const { engine } = multi();
+    const { container, unmount } = view(engine, session(['s1', 's2']));
+    const heads = [...container.querySelectorAll('.k-table th')].map((th) => th.textContent);
+    expect(heads).toEqual(['Description', 'Type', 'Category', 'Member', 'Space', 'Date', 'Amount', 'Actions']);
+    expect(screen.getByTestId('tx-t1').tagName).toBe('TR');
+    unmount();
+    setScope({ kind: 'space', spaceId: 's1' });
+    const r = view(engine, session(['s1', 's2']));
+    expect([...r.container.querySelectorAll('.k-table th')].map((th) => th.textContent)).not.toContain('Space');
+  });
+
+  it('desktop: the row menu edits and deletes', async () => {
+    width(1440);
+    const { engine, calls } = setup();
+    view(engine);
+    fireEvent.click(within(screen.getByTestId('tx-t1')).getByRole('button', { name: 'More actions' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Delete' }));
+    const dlg = screen.getByRole('dialog', { name: 'Edit transaction' });
+    fireEvent.click(within(dlg).getByRole('button', { name: 'Yes, delete' }));
+    await waitFor(() => expect(calls.length).toBe(1));
+    expect(calls[0].e).toEqual({ op: 'del', type: 'tx', key: 't1' });
+  });
+
+  it('?add=1&date= opens the add form with that date: Modal on desktop', () => {
+    width(1440);
+    location.hash = '#/transactions?add=1&date=2026-12-03';
+    const { engine } = setup();
+    view(engine);
+    const dlg = screen.getByRole('dialog', { name: 'Add transaction' });
+    expect(dlg.classList.contains('k-modal')).toBe(true);
+    expect((dlg.querySelector('input[type=date]') as HTMLInputElement).value).toBe('2026-12-03');
+  });
+
+  it('phone: the add form opens as a Sheet; closing it leaves ?add', () => {
+    location.hash = '#/transactions?add=1&category=c1';
+    const { engine } = setup();
+    view(engine);
+    const dlg = screen.getByRole('dialog', { name: 'Add transaction' });
+    expect(dlg.classList.contains('k-sheet')).toBe(true);
+    fireEvent.click(within(dlg).getByRole('button', { name: 'Close' }));
+    expect(location.hash).toBe('#/transactions?category=c1');
+  });
+
+  it('the Add transaction button opens the form', () => {
+    width(1440);
+    const { engine } = setup();
+    view(engine);
+    fireEvent.click(screen.getByRole('button', { name: 'Add transaction' }));
+    expect(location.hash).toBe('#/transactions?add=1');
+  });
+});

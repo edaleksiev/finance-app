@@ -49,10 +49,10 @@
 .k-table-empty { color: var(--muted); font-size: var(--fs-14); text-align: center; padding: 16px; margin: 0; }
 
 .k-backdrop { position: fixed; inset: 0; z-index: 100; background: var(--overlay); display: flex; align-items: center; justify-content: center; padding: 16px; }
-.k-backdrop.sheet { align-items: flex-end; padding: 0; }
+.k-backdrop-sheet { align-items: flex-end; padding: 0; }
 .k-modal, .k-sheet { background: var(--card); color: var(--ink); display: flex; flex-direction: column; overflow: hidden; }
 .k-modal { width: min(32rem, 100%); max-height: 90vh; border-radius: 16px; box-shadow: var(--shadow); }
-.k-sheet { width: 100%; max-height: 90vh; border-radius: 16px 16px 0 0; padding-bottom: env(safe-area-inset-bottom); animation: k-rise 0.2s ease-out; }
+.k-sheet { width: 100%; max-height: 90vh; max-height: 90dvh; border-radius: 16px 16px 0 0; padding-bottom: env(safe-area-inset-bottom); animation: k-rise 0.2s ease-out; }
 .k-modal:focus, .k-sheet:focus { outline: none; }
 .k-overlay-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 8px 8px 8px 16px; border-bottom: 1px solid var(--line); }
 .k-overlay-head h2 { font-size: var(--fs-16); margin: 0; }

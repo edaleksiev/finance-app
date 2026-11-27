@@ -3,8 +3,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/preact';
 import { Dashboard } from '../../src/ui/screens/Dashboard';
 import { Categories } from '../../src/ui/screens/Categories';
-import { QuickAdd } from '../../src/ui/screens/QuickAdd';
-import { TxList } from '../../src/ui/screens/TxList';
+import { TxForm } from '../../src/ui/screens/TxForm';
+import { Transactions } from '../../src/ui/screens/Transactions';
 import { parseRoute } from '../../src/ui/router';
 import { getState, resetStoreForTests, setScope } from '../../src/ui/store';
 import { setLang } from '../../src/i18n';
@@ -28,7 +28,7 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-/** Used by the routing, TxList and Categories tests below. */
+/** Used by the routing, Transactions and Categories tests below. */
 const setup = () =>
   fakeEngine({
     s1: [
@@ -238,18 +238,17 @@ describe('Dashboard', () => {
     expect(document.body.textContent).not.toContain('NaN');
   });
 
-  it('Add transaction opens the add form of the scope space, or asks which space in All', () => {
+  it('Add transaction opens the add form; its space picker offers the scope spaces (All: every held space)', () => {
     const { engine } = family();
     const { unmount } = dash(engine);
     fireEvent.click(screen.getByRole('button', { name: 'Add transaction' }));
-    const dlg = screen.getByRole('dialog', { name: 'Choose a space' });
-    fireEvent.click(within(dlg).getByRole('button', { name: 'Shared space' }));
-    expect(location.hash).toBe('#/s/sh/add');
+    expect(location.hash).toBe('#/transactions?add=1');
+    expect(screen.queryByRole('dialog', { name: 'Choose a space' })).toBeNull();
     unmount();
     setScope({ kind: 'space', spaceId: 'p' });
     dash(engine);
     fireEvent.click(screen.getByRole('button', { name: 'Add transaction' }));
-    expect(location.hash).toBe('#/s/p/add');
+    expect(location.hash).toBe('#/transactions?add=1');
   });
 });
 
@@ -258,9 +257,10 @@ describe('routing and tx filter', () => {
     expect(parseRoute('#/s/s1/tx?category=c1')).toMatchObject({ name: 'tx', params: { spaceId: 's1' }, query: { category: 'c1' } });
     expect(parseRoute('#/s/s1').name).toBe('dashboard');
   });
-  it('TxList starts filtered by the category param', () => {
+  it('Transactions starts filtered by the category param', () => {
     const { engine } = setup();
-    render(<TxList spaceId="s1" engine={engine} session={session(['s1'])} initialCategory="c2" />);
+    location.hash = '#/transactions?category=c2';
+    render(<Transactions engine={engine} session={session(['s1'])} />);
     expect(screen.getAllByTestId(/^tx-/).length).toBe(1);
   });
 });
@@ -291,7 +291,7 @@ describe('Categories', () => {
     expect(screen.getByTestId('cat-c1').textContent).toContain('30,00'); // history still shown
     unmount();
 
-    render(<QuickAdd spaceId="s1" engine={engine} session={s} />);
+    render(<TxForm spaceId="s1" engine={engine} session={s} />);
     expect(screen.queryByRole('button', { name: /Food/ })).toBeNull();
     expect(screen.getByRole('button', { name: /Transport/ })).toBeTruthy();
   });

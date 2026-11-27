@@ -4,7 +4,7 @@ import type { IconName } from '../icons';
 import type { ScreenEngine } from '../ctx';
 
 /** Existing per-space screens (`#/s/:spaceId/<page>`). */
-export type SpacePage = 'debts' | 'recurring' | 'currency' | 'categories' | 'add';
+export type SpacePage = 'debts' | 'recurring' | 'currency' | 'categories';
 
 export type NavKey =
   | 'dashboard' | 'transactions' | 'calendar' | 'reports' | 'loans' | 'recurring' | 'currency' | 'family' | 'categories' | 'settings';

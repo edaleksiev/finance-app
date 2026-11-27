@@ -4,7 +4,7 @@ import { IDBFactory } from 'fake-indexeddb';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/preact';
 import { App } from '../../src/ui/App';
-import { chooseMode, deviceCache, getState, resetStoreForTests, startSession } from '../../src/ui/store';
+import { chooseMode, deviceCache, getState, resetStoreForTests, setScope, startSession } from '../../src/ui/store';
 import { setRemoteFactoryForTests } from '../../src/ui/remoteFactory';
 import { LAST_BACKUP_KEY } from '../../src/ui/components/BackupReminder';
 import { RemoteError } from '../../src/storage/remote';
@@ -126,6 +126,18 @@ describe('dashboard routes', () => {
       location.hash = h;
       await waitFor(() => expect(location.hash).toBe('#/dashboard'));
     }
+  });
+
+  it('old per-space add and list routes land on Transactions scoped to that space', async () => {
+    const personal = admin.keyring.spaceIds().find((i) => i !== admin.keyFile.adminSpaceId)!;
+    await open(admin, `#/s/${personal}/add`);
+    await waitFor(() => expect(location.hash).toBe('#/transactions?add=1'));
+    expect(getState().scope).toEqual({ kind: 'space', spaceId: personal });
+    expect(await screen.findByRole('dialog', { name: 'Add transaction' })).toBeTruthy();
+    setScope({ kind: 'all' });
+    location.hash = `#/s/${personal}/tx?category=c9`;
+    await waitFor(() => expect(location.hash).toBe('#/transactions?category=c9'));
+    expect(getState().scope).toEqual({ kind: 'space', spaceId: personal });
   });
 
   it('a member cannot scope the dashboard to a space they do not hold', async () => {

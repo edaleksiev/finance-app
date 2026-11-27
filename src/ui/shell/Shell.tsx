@@ -5,7 +5,7 @@ import { useBreakpoint, useScope, useSidebarExpanded } from '../hooks';
 import { go, useRoute } from '../router';
 import { BottomTabs } from './BottomTabs';
 import { MoreSheet } from './MoreSheet';
-import { buildNav, spaceTarget, type NavEntry } from './nav';
+import { buildNav, type NavEntry } from './nav';
 import { Sidebar } from './Sidebar';
 import { SpaceChooser } from './SpaceChooser';
 import { TopBar } from './TopBar';
@@ -29,13 +29,10 @@ export function Shell(p: ScreenCtx & { title: string; actions?: ComponentChildre
   const [more, setMore] = useState(false);
   const [choice, setChoice] = useState<Choice | null>(null);
   if (!nav) return <>{p.children}</>;
-  const { ctx, route, spaceIds, groups } = nav;
+  const { ctx, route, groups } = nav;
 
-  const add = () => {
-    const tgt = spaceTarget('add', spaceIds);
-    if (tgt?.href) go(tgt.href.slice(1));
-    else if (tgt?.choose) setChoice(tgt.choose);
-  };
+  // the add form lives on the transactions page (Sheet on a phone); its space picker offers the scope's spaces
+  const add = () => go('/transactions?add=1');
 
   return (
     <div class={`shell bp-${bp}`}>

@@ -266,12 +266,19 @@ describe('Navigation targets', () => {
     expect(screen.queryByText('Family & spaces')).toBeNull();
   });
 
-  it('the "+" tab opens the add form of the scope space', () => {
+  it('the "+" tab opens the add form (on the transactions page, any scope)', () => {
     width(390);
     setScope({ kind: 'space', spaceId: 'sh' });
     shell();
     fireEvent.click(screen.getByRole('button', { name: 'Add transaction' }));
-    expect(location.hash).toBe('#/s/sh/add');
+    expect(location.hash).toBe('#/transactions?add=1');
+    cleanup();
+    location.hash = '#/dashboard';
+    setScope({ kind: 'all' });
+    shell();
+    fireEvent.click(screen.getByRole('button', { name: 'Add transaction' }));
+    expect(location.hash).toBe('#/transactions?add=1');
+    expect(screen.queryByRole('dialog', { name: 'Choose a space' })).toBeNull();
   });
 
   it('profile menu: Lock, Settings and the language switch', () => {

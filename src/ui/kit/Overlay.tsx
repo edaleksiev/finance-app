@@ -18,7 +18,7 @@ function unlockScroll(): void {
 }
 
 /** Shared behaviour of Modal and Sheet: focus in/out, Esc, Tab trap, backdrop click, body scroll lock. */
-export function Overlay(p: { open: boolean; title: string; onClose: () => void; kind: 'modal' | 'sheet'; children?: ComponentChildren }) {
+export function Overlay(p: { open: boolean; title: string; onClose: () => void; kind: 'modal' | 'sheet'; class?: string; children?: ComponentChildren }) {
   const panel = useRef<HTMLDivElement>(null);
   const downOnBackdrop = useRef(false);
   const onClose = useRef(p.onClose);
@@ -67,14 +67,14 @@ export function Overlay(p: { open: boolean; title: string; onClose: () => void; 
   };
 
   return (
-    <div class={`k-backdrop ${p.kind}`} onPointerDown={(e) => {
+    <div class={`k-backdrop k-backdrop-${p.kind}`} onPointerDown={(e) => {
         downOnBackdrop.current = e.target === e.currentTarget;
       }}
       onClick={(e) => {
         if (e.target === e.currentTarget && downOnBackdrop.current) onClose.current();
         downOnBackdrop.current = false;
       }} onKeyDown={onKeyDown}>
-      <div ref={panel} class={`k-${p.kind}`} role="dialog" aria-modal="true" aria-label={p.title} tabIndex={-1}>
+      <div ref={panel} class={`k-${p.kind}${p.class ? ' ' + p.class : ''}`} role="dialog" aria-modal="true" aria-label={p.title} tabIndex={-1}>
         <header class="k-overlay-head">
           <h2>{p.title}</h2>
           <button type="button" class="k-icon-btn" aria-label={t('common.close')} onClick={() => onClose.current()}>
