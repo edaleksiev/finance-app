@@ -1,5 +1,11 @@
-import { useEffect } from 'preact/hooks';
-import { t } from '../i18n';
+import { useEffect, useState } from 'preact/hooks';
+import { t, type MsgKey } from '../i18n';
+import { resolveScope, useBreakpoint } from './hooks';
+import { Empty } from './kit/Empty';
+import { MoreList } from './shell/MoreSheet';
+import { Shell, useShellNav } from './shell/Shell';
+import { SpaceChooser } from './shell/SpaceChooser';
+import type { NavEntry } from './shell/nav';
 import { userSpaceIds } from './ctx';
 import { Categories } from './screens/Categories';
 import { Currency } from './screens/Currency';
@@ -21,12 +27,49 @@ import { TxList } from './screens/TxList';
 
 const OPEN = new Set(['lock', 'setup', 'join']);
 
+/** Top-bar title per route. */
+const TITLES: Record<string, MsgKey> = {
+  dashboard: 'nav.dashboard',
+  transactions: 'nav.transactions',
+  tx: 'nav.transactions',
+  add: 'home.add',
+  calendar: 'nav.calendar',
+  reports: 'nav.reports',
+  debts: 'nav.loans',
+  recurring: 'nav.recurring',
+  currency: 'nav.currency',
+  categories: 'nav.categories',
+  people: 'nav.family',
+  import: 'import.title',
+  settings: 'nav.settings',
+  overview: 'ov.title',
+  more: 'nav.more',
+};
+
+/** #/more: the phone "More" list as a page. */
+function MorePage() {
+  const nav = useShellNav({});
+  const bp = useBreakpoint();
+  const [choice, setChoice] = useState<NonNullable<NavEntry['choose']> | null>(null);
+  if (!nav) return null;
+  return (
+    <>
+      <MoreList groups={nav.groups} onChoose={setChoice} />
+      <SpaceChooser phone={bp === 'phone'} choice={choice} engine={nav.ctx.engine} onClose={() => setChoice(null)} />
+    </>
+  );
+}
+
+/** Pages of later tasks: an empty state until they land. */
+function Soon(p: { icon: 'calendar' | 'reports' }) {
+  return <Empty icon={p.icon} text={t('nav.soon')} />;
+}
+
 export function App() {
   const app = useApp();
   const route = useRoute();
   const signedIn = !!app.session;
   const locked = !signedIn && !OPEN.has(route.name);
-  const first = app.session ? userSpaceIds(app.session)[0] : undefined;
   const rootLike = signedIn && route.name === 'home';
   const admin = app.session?.role === 'admin';
   const leave = signedIn && OPEN.has(route.name) && !(app.onboarding && route.name === 'setup');
@@ -34,16 +77,27 @@ export function App() {
   useEffect(() => {
     if (locked && app.configured) go('/lock');
     else if (signedIn && (route.name === 'people' || route.name === 'import') && !admin) go('/');
-    else if (leave || (rootLike && first)) go(first ? `/s/${encodeURIComponent(first)}` : '/');
-  }, [locked, leave, rootLike, first, app.configured, signedIn, route.name, admin]);
+    else if (leave || rootLike) go('/dashboard');
+  }, [locked, leave, rootLike, app.configured, signedIn, route.name, admin]);
 
   const spaceOk = !!app.session && userSpaceIds(app.session).includes(route.params.spaceId ?? '');
+  // top-level pages show the scope's space until the multi-space views land (scope "All" → first held space)
+  const scoped = app.session ? resolveScope(app.scope, app.session).spaceIds[0] : undefined;
   let body;
+  let shell = signedIn && !leave;
   if (!signedIn && !app.configured) body = <ModeChoice />; // device type first, then the requested route
   else if (leave) body = null; // the effect above routes on
   else if (locked || route.name === 'lock') body = <Lock />;
   else if (route.name === 'setup') body = <Setup />;
   else if (route.name === 'join') body = <Join />;
+  else if (route.name === 'dashboard' && !route.params.spaceId) body = scoped ? <Dashboard key={scoped} spaceId={scoped} /> : <Home />;
+  else if (route.name === 'transactions') body = scoped ? <TxList key={scoped} spaceId={scoped} /> : <Home />;
+  else if (route.name === 'calendar') body = <Soon icon="calendar" />;
+  else if (route.name === 'reports') body = <Soon icon="reports" />;
+  else if (route.name === 'reportsPrint') {
+    body = <Soon icon="reports" />;
+    shell = false; // print layout: no navigation around it
+  } else if (route.name === 'more') body = <MorePage />;
   else if (route.name === 'add' && spaceOk) body = <QuickAdd spaceId={route.params.spaceId} />;
   else if (route.name === 'tx' && spaceOk) body = <TxList key={route.params.spaceId} spaceId={route.params.spaceId} initialCategory={route.query.category} />;
   else if (route.name === 'dashboard' && spaceOk) body = <Dashboard key={route.params.spaceId} spaceId={route.params.spaceId} />;
@@ -55,10 +109,11 @@ export function App() {
   else if (route.name === 'people') body = admin ? <People /> : null; // members are redirected by the effect
   else if (route.name === 'import') body = admin ? <Import /> : null;
   else if (route.name === 'overview') body = <Overview />;
-  else if (rootLike && first) body = null; // redirecting to the first space
-  else body = <Home />; // space switcher; later tasks add the other screens
+  else if (rootLike) body = null; // redirecting to the dashboard
+  else body = <Home />; // space switcher
+  if (locked || route.name === 'lock' || route.name === 'setup' || route.name === 'join' || body === null) shell = false;
 
-  return (
+  const notices = (
     <>
       {app.notice ? (
         <div class="notice" role="status">
@@ -72,6 +127,20 @@ export function App() {
           <button type="button" onClick={app.dismissTokenWarning}>{t('common.dismiss')}</button>
         </div>
       ) : null}
+    </>
+  );
+  if (shell) {
+    const title = route.name === 'spaces' || route.name === 'home' ? t('home.title') : t(TITLES[route.name] ?? 'home.title');
+    return (
+      <Shell title={title}>
+        {notices}
+        {body}
+      </Shell>
+    );
+  }
+  return (
+    <>
+      {notices}
       {body}
     </>
   );

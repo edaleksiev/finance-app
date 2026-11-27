@@ -85,7 +85,7 @@ describe('lock', () => {
     fill('Password', PW);
     await waitFor(() => expect((screen.getByRole('button', { name: 'Unlock' }) as HTMLButtonElement).disabled).toBe(false));
     fireEvent.click(screen.getByRole('button', { name: 'Unlock' }));
-    await screen.findByText('Space 1', {}, { timeout: 5000 });
+    await screen.findByRole('heading', { name: 'Space 1' }, { timeout: 5000 });
     expect(getState().session).toBeDefined();
     expect(localStorage.length).toBe(0);
   });
@@ -98,7 +98,7 @@ describe('lock', () => {
     fill('Password', PW);
     await waitFor(() => expect((screen.getByRole('button', { name: 'Unlock' }) as HTMLButtonElement).disabled).toBe(false));
     fireEvent.click(screen.getByRole('button', { name: 'Unlock' }));
-    await screen.findByText('Space 1', {}, { timeout: 5000 });
+    await screen.findByRole('heading', { name: 'Space 1' }, { timeout: 5000 });
     act(() => lock());
     // login code remembered: only the password is asked
     await screen.findByLabelText('Password');
@@ -116,7 +116,7 @@ describe('lock', () => {
     expect(await screen.findByText('The PIN must be at least 6 digits.')).toBeTruthy();
     fill(/Quick-unlock PIN/, '123456');
     fireEvent.click(screen.getByRole('button', { name: 'Unlock' }));
-    await screen.findByText('Space 1', {}, { timeout: 5000 });
+    await screen.findByRole('heading', { name: 'Space 1' }, { timeout: 5000 });
     act(() => lock());
     await screen.findByLabelText('PIN');
     fill('PIN', '000000');
@@ -124,7 +124,7 @@ describe('lock', () => {
     expect(await screen.findByText('Wrong PIN. 4 tries left.', {}, { timeout: 5000 })).toBeTruthy();
     fill('PIN', '123456');
     fireEvent.click(screen.getByRole('button', { name: 'Unlock with PIN' }));
-    await screen.findByText('Space 1', {}, { timeout: 5000 });
+    await screen.findByRole('heading', { name: 'Space 1' }, { timeout: 5000 });
   });
 
   it('shows a generic message for unknown errors, never raw text', async () => {
@@ -173,9 +173,8 @@ describe('unconfigured device', () => {
     await startSession(vault.session);
     location.hash = '#/join';
     render(<App />);
-    expect(await screen.findByText('Space 1')).toBeTruthy();
-    const personal = vault.session.keyring.spaceIds().find((id) => id !== vault.session.keyFile.adminSpaceId)!;
-    await waitFor(() => expect(location.hash).toBe(`#/s/${personal}`));
+    expect(await screen.findByRole('heading', { name: 'Space 1' })).toBeTruthy();
+    await waitFor(() => expect(location.hash).toBe('#/dashboard'));
   });
 });
 
@@ -318,7 +317,7 @@ describe('device id', () => {
     fill('Password', PW);
     await waitFor(() => expect((screen.getByRole('button', { name: 'Unlock' }) as HTMLButtonElement).disabled).toBe(false));
     fireEvent.click(screen.getByRole('button', { name: 'Unlock' }));
-    await screen.findByText('Space 1', {}, { timeout: 5000 });
+    await screen.findByRole('heading', { name: 'Space 1' }, { timeout: 5000 });
     expect(spy.mock.calls[0][3]).toEqual({ deviceId: dev });
   });
 });
@@ -424,7 +423,7 @@ describe('pin invalidation', () => {
     fill('Password', PW);
     fireEvent.click(screen.getByLabelText('Remember the login code on this device'));
     fireEvent.click(screen.getByRole('button', { name: 'Unlock' }));
-    await screen.findByText('Space 1', {}, { timeout: 5000 });
+    await screen.findByRole('heading', { name: 'Space 1' }, { timeout: 5000 });
     expect(await deviceCache()!.get('login')).toBeUndefined();
   });
 });

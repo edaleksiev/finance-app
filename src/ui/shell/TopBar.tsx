@@ -1,0 +1,92 @@
+import type { ComponentChildren } from 'preact';
+import { useEffect, useRef, useState } from 'preact/hooks';
+import { getLang, t } from '../../i18n';
+import { LangSwitch } from '../components/bits';
+import type { ScreenEngine, ScreenSession } from '../ctx';
+import { useNow, type Breakpoint } from '../hooks';
+import { Icon } from '../icons';
+import { changeLang, lock, useApp } from '../store';
+import { ScopePicker } from './ScopePicker';
+
+function initials(name: string): string {
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  return ((parts[0]?.[0] ?? '') + (parts.length > 1 ? parts[parts.length - 1][0] : '')).toUpperCase() || '?';
+}
+
+function ProfileMenu(p: { name: string }) {
+  const app = useApp();
+  const [open, setOpen] = useState(false);
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const away = (e: Event) => {
+      if (box.current && !box.current.contains(e.target as Node)) setOpen(false);
+    };
+    document.addEventListener('pointerdown', away);
+    return () => document.removeEventListener('pointerdown', away);
+  }, [open]);
+  return (
+    <div
+      class="profile"
+      ref={box}
+      onKeyDown={(e) => {
+        if (e.key === 'Escape' && open) {
+          e.stopPropagation();
+          setOpen(false);
+          box.current?.querySelector<HTMLElement>('.profile-btn')?.focus();
+        }
+      }}
+    >
+      <button type="button" class="profile-btn" aria-label={t('nav.profile')} aria-expanded={open} aria-controls="profile-panel" onClick={() => setOpen(!open)}>
+        <span class="avatar" aria-hidden="true">
+          {initials(p.name)}
+        </span>
+        <span class="profile-name">{p.name}</span>
+      </button>
+      {open ? (
+        <div id="profile-panel" class="profile-panel" role="group" aria-label={t('nav.profile')}>
+          <a class="profile-item" href="#/settings" onClick={() => setOpen(false)}>
+            <Icon name="settings" />
+            {t('nav.settings')}
+          </a>
+          <button type="button" class="profile-item" onClick={() => lock()}>
+            <Icon name="lock" />
+            {t('common.lock')}
+          </button>
+          <div class="profile-lang">
+            <LangSwitch lang={app.settings.lang} onChange={changeLang} />
+          </div>
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+export function TopBar(p: {
+  title: string;
+  actions?: ComponentChildren;
+  bp: Breakpoint;
+  expanded: boolean;
+  onToggle: () => void;
+  session: ScreenSession;
+  engine: ScreenEngine;
+}) {
+  const now = useNow();
+  const date = new Intl.DateTimeFormat(getLang() === 'tr' ? 'tr-TR' : 'en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }).format(now);
+  return (
+    <header class="topbar">
+      {p.bp === 'tablet' ? (
+        <button type="button" class="k-icon-btn" aria-label={t('nav.menu')} aria-expanded={p.expanded} onClick={p.onToggle}>
+          <Icon name="menu" />
+        </button>
+      ) : null}
+      <div class="tb-heading">
+        <div class="tb-title">{p.title}</div>
+        <div class="tb-date">{date}</div>
+      </div>
+      {p.actions ? <div class="tb-actions">{p.actions}</div> : null}
+      <ScopePicker session={p.session} engine={p.engine} />
+      <ProfileMenu name={p.session.displayName ?? ''} />
+    </header>
+  );
+}

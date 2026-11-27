@@ -1,6 +1,7 @@
 /* Legacy rules kept so existing screens render until restyled. Variables live in tokens.css. */
 * { box-sizing: border-box; }
 body { margin: 0; background: var(--bg); color: var(--fg); line-height: 1.45; }
+a { color: var(--blue-text); }
 .card { max-width: 30rem; margin: 0 auto; padding: 1rem; padding-top: max(1rem, env(safe-area-inset-top)); }
 h1 { font-size: 1.4rem; margin: 0.5rem 0 1rem; }
 .field { display: block; margin: 0 0 0.9rem; }
@@ -15,7 +16,7 @@ button {
   font: inherit; padding: 0.65rem 1rem; border-radius: 0.5rem; cursor: pointer;
   border: 1px solid var(--accent); background: var(--accent); color: var(--accent-fg); min-height: 2.75rem;
 }
-button.secondary, button.link { background: transparent; color: var(--accent); }
+button.secondary, button.link { background: transparent; color: var(--blue-text); }
 button.link { border-color: transparent; padding: 0.4rem 0; min-height: 0; text-align: left; }
 button:disabled { opacity: 0.5; cursor: default; }
 .error { color: var(--danger); margin: 0.5rem 0; }
@@ -26,7 +27,7 @@ button:disabled { opacity: 0.5; cursor: default; }
 .stack { display: grid; gap: 0.6rem; }
 .list { list-style: none; padding: 0; margin: 0; }
 .list li { border-bottom: 1px solid var(--line); }
-.list a { display: block; padding: 0.8rem 0; color: var(--accent); }
+.list a { display: block; padding: 0.8rem 0; color: var(--blue-text); }
 .phrase { font-size: 1.1rem; word-spacing: 0.3rem; padding: 0.75rem; border: 1px dashed var(--line); border-radius: 0.5rem; user-select: all; }
 .copybox { display: grid; gap: 0.5rem; margin: 0.75rem 0; }
 .check { display: flex; gap: 0.5rem; align-items: center; margin: 0.75rem 0; }

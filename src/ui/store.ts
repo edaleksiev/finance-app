@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'preact/hooks';
 import { DEFAULT_FORMAT, type NumberFormat } from '../core/money';
 import { newId } from '../core/ids';
+import type { ID } from '../domain/types';
 import { setLang, type Lang, type MsgKey } from '../i18n';
 import { IdbCache, makeCache, type LocalCache } from '../storage/cache';
 import {
@@ -24,8 +25,14 @@ import { syncThemeFromDevice } from './theme';
 import { registerServiceWorker } from './registerSw';
 import { daysUntil, parseExpiry, TOKEN_WARN_DAYS } from './tokenExpiry';
 
+/** Which spaces the shell's views show: all the user holds, or one. Validated against the session on read. */
+export type Scope = { kind: 'all' } | { kind: 'space'; spaceId: ID };
+const SCOPE_KEY = 'ui:scope';
+
 export interface AppState {
   session?: Session;
+  /** view scope; in memory only unless the device is trusted (then also `ui:scope` in IdbCache) */
+  scope: Scope;
   engine?: SyncEngine;
   settings: DeviceSettings;
   /** false until the device type was chosen (or loaded from storage) */
@@ -51,7 +58,7 @@ function initial(): AppState {
   const loaded = loadDeviceSettings();
   const settings = loaded ?? defaults();
   setLang(settings.lang);
-  return { settings, configured: loaded !== null };
+  return { settings, configured: loaded !== null, scope: { kind: 'all' } };
 }
 
 let state: AppState = initial();
@@ -158,13 +165,48 @@ function disarm(): void {
   hiddenAt = 0;
 }
 
+// ---------- scope ----------
+
+function validScope(v: unknown): Scope | null {
+  if (typeof v !== 'object' || v === null) return null;
+  const o = v as Record<string, unknown>;
+  if (o.kind === 'all') return { kind: 'all' };
+  if (o.kind === 'space' && typeof o.spaceId === 'string' && SAFE_ID.test(o.spaceId)) return { kind: 'space', spaceId: o.spaceId };
+  return null;
+}
+
+/** Scope storage only on a configured trusted device (ephemeral mode: memory only). */
+function scopeStorage(): LocalCache | null {
+  return state.configured && state.settings.mode === 'trusted' ? deviceCache() : null;
+}
+
+/** Sets the view scope at once; persists it on a trusted device. */
+export function setScope(scope: Scope): void {
+  set({ scope });
+  const dc = scopeStorage();
+  if (dc) void dc.set(SCOPE_KEY, scope).catch(() => undefined);
+}
+
+/** Restores the stored scope (trusted device only). Whether the user holds its space is checked on read (useScope). */
+export async function syncScopeFromDevice(): Promise<void> {
+  const dc = scopeStorage();
+  if (!dc) return;
+  const before = state.scope;
+  try {
+    const v = validScope(await dc.get<unknown>(SCOPE_KEY));
+    if (v && state.scope === before) set({ scope: v }); // a choice made during the read wins
+  } catch {
+    /* storage unavailable: keep current */
+  }
+}
+
 // ---------- actions ----------
 
 /** Drops session, engine and (ephemeral) the in-memory cache with it; routes to the lock screen. */
 export function lock(): void {
   state.engine?.stop();
   disarm();
-  set({ session: undefined, engine: undefined, notice: undefined, grants: undefined, tokenWarning: undefined });
+  set({ session: undefined, engine: undefined, notice: undefined, grants: undefined, tokenWarning: undefined, scope: { kind: 'all' } });
   go('/lock');
 }
 
@@ -172,6 +214,7 @@ export function lock(): void {
 export async function startSession(session: Session, o: { loginCode?: string; pin?: { pin: string; password: string } } = {}): Promise<void> {
   const settings = state.settings;
   void syncThemeFromDevice();
+  void syncScopeFromDevice();
   if (o.loginCode && settings.mode === 'trusted') {
     try {
       const dc = deviceCache();
@@ -399,5 +442,5 @@ export function useApp() {
       subs.delete(f);
     };
   }, []);
-  return { ...state, onboarding, lock, startSession, chooseMode, changeLang, dismissNotice, dismissTokenWarning, forgetDevice, deviceCache, changeNumberFormat, switchDeviceMode, wipeThisDevice, replaceToken, refreshGrants, rememberLoginCode };
+  return { ...state, onboarding, setScope, lock, startSession, chooseMode, changeLang, dismissNotice, dismissTokenWarning, forgetDevice, deviceCache, changeNumberFormat, switchDeviceMode, wipeThisDevice, replaceToken, refreshGrants, rememberLoginCode };
 }

@@ -8,7 +8,7 @@ export interface Route {
 }
 
 const SPACE_PAGES = new Set(['tx', 'add', 'categories', 'debts', 'recurring', 'currency']);
-const TOP = new Set(['lock', 'setup', 'join', 'overview', 'spaces', 'settings', 'people', 'import']);
+const TOP = new Set(['lock', 'setup', 'join', 'overview', 'spaces', 'settings', 'people', 'import', 'dashboard', 'transactions', 'calendar', 'reports', 'more']);
 
 export function parseRoute(hash: string): Route {
   const [path, qs = ''] = hash.split('?', 2);
@@ -26,6 +26,7 @@ export function parseRoute(hash: string): Route {
     if (parts.length === 3 && SPACE_PAGES.has(c)) return { name: c, params: { spaceId: b }, query };
   }
   if (parts.length === 1 && TOP.has(a)) return { name: a, params: {}, query };
+  if (parts.length === 2 && a === 'reports' && b === 'print') return { name: 'reportsPrint', params: {}, query };
   return { name: 'home', params: {}, query: {} };
 }
 

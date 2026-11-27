@@ -7,6 +7,7 @@ import { useApp } from './store';
 /** What the data screens need from the session (a subset, so tests can pass plain objects). */
 export interface ScreenSession {
   userId: ID;
+  displayName?: string;
   keyring: { spaceIds(): ID[] };
   keyFile: { adminSpaceId?: ID };
 }

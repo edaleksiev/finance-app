@@ -11,7 +11,8 @@
     "typecheck": "tsc --noEmit",
     "check:private": "node scripts/check-private.mjs",
     "hooks:install": "node scripts/install-hooks.mjs",
-    "test:e2e": "node --experimental-strip-types tests/e2e/smoke.spec.ts && node --experimental-strip-types tests/e2e/excel-csp.spec.ts"
+    "test:e2e": "node --experimental-strip-types tests/e2e/smoke.spec.ts && node --experimental-strip-types tests/e2e/excel-csp.spec.ts",
+    "shots": "node --experimental-strip-types tests/e2e/shots.spec.ts"
   },
   "dependencies": {
     "@scure/bip39": "2.4.0",

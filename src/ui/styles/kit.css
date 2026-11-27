@@ -24,7 +24,7 @@
 .k-btn.primary { background: var(--navy); border-color: var(--navy); color: #fff; }
 :root[data-theme='dark'] .k-btn.primary { background: var(--blue); border-color: var(--blue); color: var(--accent-fg); }
 .k-btn.outline { background: transparent; color: var(--ink); border-color: var(--line); }
-.k-btn.ghost { background: transparent; border-color: transparent; color: var(--blue); }
+.k-btn.ghost { background: transparent; border-color: transparent; color: var(--blue-text); }
 .k-btn:focus-visible, .k-icon-btn:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
 .k-btn:disabled { opacity: 0.5; cursor: default; }
 

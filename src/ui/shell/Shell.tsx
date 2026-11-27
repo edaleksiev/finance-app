@@ -1,0 +1,54 @@
+import type { ComponentChildren } from 'preact';
+import { useState } from 'preact/hooks';
+import { useCtx, type ScreenCtx } from '../ctx';
+import { useBreakpoint, useScope, useSidebarExpanded } from '../hooks';
+import { go, useRoute } from '../router';
+import { BottomTabs } from './BottomTabs';
+import { MoreSheet } from './MoreSheet';
+import { buildNav, spaceTarget, type NavEntry } from './nav';
+import { Sidebar } from './Sidebar';
+import { SpaceChooser } from './SpaceChooser';
+import { TopBar } from './TopBar';
+
+type Choice = NonNullable<NavEntry['choose']>;
+
+/** Navigation of the signed-in app around the page content. */
+export function useShellNav(p: ScreenCtx) {
+  const ctx = useCtx(p);
+  const route = useRoute();
+  const { spaceIds } = useScope(p.session);
+  if (!ctx) return null;
+  const admin = !!ctx.session.keyFile.adminSpaceId;
+  return { ctx, route, spaceIds, groups: buildNav({ routeName: route.name, admin, scopeIds: spaceIds, engine: ctx.engine }) };
+}
+
+export function Shell(p: ScreenCtx & { title: string; actions?: ComponentChildren; children?: ComponentChildren }) {
+  const nav = useShellNav(p);
+  const bp = useBreakpoint();
+  const [railOpen, setRailOpen] = useSidebarExpanded();
+  const [more, setMore] = useState(false);
+  const [choice, setChoice] = useState<Choice | null>(null);
+  if (!nav) return <>{p.children}</>;
+  const { ctx, route, spaceIds, groups } = nav;
+
+  const add = () => {
+    const tgt = spaceTarget('add', spaceIds);
+    if (tgt?.href) go(tgt.href.slice(1));
+    else if (tgt?.choose) setChoice(tgt.choose);
+  };
+
+  return (
+    <div class={`shell bp-${bp}`}>
+      {bp !== 'phone' ? <Sidebar groups={groups} rail={bp === 'tablet' && !railOpen} onChoose={setChoice} /> : null}
+      <div class="shell-body">
+        <TopBar title={p.title} actions={p.actions} bp={bp} expanded={railOpen} onToggle={() => setRailOpen(!railOpen)} session={ctx.session} engine={ctx.engine} />
+        <div class="shell-main">{p.children}</div>
+      </div>
+      {bp === 'phone' ? (
+        <BottomTabs groups={groups} moreActive={more || route.name === 'more'} onAdd={add} onMore={() => setMore(true)} onChoose={setChoice} />
+      ) : null}
+      <MoreSheet open={more} onClose={() => setMore(false)} groups={groups} onChoose={setChoice} />
+      <SpaceChooser phone={bp === 'phone'} choice={choice} engine={ctx.engine} onClose={() => setChoice(null)} />
+    </div>
+  );
+}

@@ -75,7 +75,7 @@ async function main(): Promise<void> {
     await page.getByLabel('I wrote it down').check();
     await page.getByRole('button', { name: 'Continue' }).click();
     await page.getByRole('button', { name: 'Open the app' }).click();
-    await page.waitForURL(/#\/s\//); // a single space opens its dashboard directly
+    await page.waitForURL(/#\/dashboard/); // unlock, setup and join land on the dashboard
     await shot(page, 'admin-dashboard');
     await page.evaluate(() => { location.hash = '#/spaces'; });
     await page.getByRole('link', { name: 'Space 1', exact: true }).waitFor();
@@ -118,7 +118,7 @@ async function main(): Promise<void> {
     await page.getByLabel('Repeat password').fill(PW);
     await page.getByRole('button', { name: 'Join', exact: true }).click();
     await page.getByRole('button', { name: 'Continue' }).click();
-    await page.waitForURL(/#\/s\//);
+    await page.waitForURL(/#\/dashboard/);
     await shot(page, 'member-dashboard');
     await page.evaluate(() => { location.hash = '#/spaces'; });
     await page.getByText('Signed in as User B').waitFor();
@@ -137,7 +137,7 @@ async function main(): Promise<void> {
     await shot(page, 'add-expense');
     await page.getByRole('button', { name: 'Save', exact: true }).click();
     await page.getByText('Saved', { exact: true }).waitFor();
-    await page.getByRole('link', { name: 'Transactions' }).click();
+    await page.getByRole('main').getByRole('link', { name: 'Transactions' }).click();
     await page.getByText(/23[.,]40/).first().waitFor();
     await shot(page, 'tx-list');
 
