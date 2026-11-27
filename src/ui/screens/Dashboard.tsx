@@ -83,11 +83,10 @@ export function Dashboard(p: ScreenCtx) {
   const totals = scopeTotals(sp, per.start, per.end);
   const zero = { income: 0, expense: 0, savings: 0, byCategoryName: {} as Record<string, Minor> };
   const tot = totals[cur] ?? zero;
-  const totPrimary = totals[primary] ?? zero;
   const debt = remainingDebt(sp, today);
   const forecast =
-    single && (single.state.meta?.currencies ?? []).includes(primary)
-      ? forecastEnd(single.state, per, today, primary, single.state.meta?.periodStartDay ?? 1).projected
+    single && (single.state.meta?.currencies ?? []).includes(cur)
+      ? forecastEnd(single.state, per, today, cur, single.state.meta?.periodStartDay ?? 1).projected
       : null;
 
   const addTarget = spaceTarget('add', spaceIds);
@@ -128,7 +127,8 @@ export function Dashboard(p: ScreenCtx) {
     }
   };
 
-  const others = currencies.filter((c) => c !== primary);
+  // the hero leads with the chosen currency (default: the primary one); the rest are chips
+  const others = currencies.filter((c) => c !== cur);
   const due = dueList(sp, today, UPCOMING_DAYS);
   const shownDue = due.slice(0, UPCOMING_SHOWN);
   const latest = recent(sp, RECENT_N);
@@ -178,7 +178,7 @@ export function Dashboard(p: ScreenCtx) {
             {t('dash.totalBalance')}
           </div>
           <div class="dash-hero-amount" data-testid="hero-primary">
-            {fmt(bal[primary] ?? 0, primary)}
+            {fmt(bal[cur] ?? 0, cur)}
           </div>
           {others.length > 0 ? (
             <ul class="dash-chips" data-testid="hero-chips" aria-label={t('dash.otherCurrencies')}>
@@ -192,7 +192,7 @@ export function Dashboard(p: ScreenCtx) {
           ) : null}
           {forecast !== null ? (
             <p class="dash-hero-note">
-              {t('dash.forecast')}: <strong>{fmt(forecast, primary)}</strong>
+              {t('dash.forecast')}: <strong>{fmt(forecast, cur)}</strong>
             </p>
           ) : null}
         </div>
@@ -203,7 +203,7 @@ export function Dashboard(p: ScreenCtx) {
             </span>
             <div>
               <div class="dash-flow-label">{t('dash.periodIncome')}</div>
-              <div class="dash-flow-value">{fmt(totPrimary.income, primary)}</div>
+              <div class="dash-flow-value">{fmt(tot.income, cur)}</div>
             </div>
           </div>
           <div class="dash-flow">
@@ -212,7 +212,7 @@ export function Dashboard(p: ScreenCtx) {
             </span>
             <div>
               <div class="dash-flow-label">{t('dash.periodExpense')}</div>
-              <div class="dash-flow-value">{fmt(totPrimary.expense, primary)}</div>
+              <div class="dash-flow-value">{fmt(tot.expense, cur)}</div>
             </div>
           </div>
         </div>

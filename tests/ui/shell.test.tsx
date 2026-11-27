@@ -169,6 +169,16 @@ describe('Shell accessibility', () => {
     expect(document.getElementById(id!)!.classList.contains('sidebar')).toBe(true);
   });
 
+  it('content fills the width: fluid side padding, no centred max-width', () => {
+    const shellCss = readFileSync('src/ui/styles/shell.css', 'utf8').replace(/\s+/g, ' ');
+    expect(shellCss).toMatch(/--page-pad: clamp\(16px, 2\.5vw, 40px\)/);
+    expect(shellCss).toMatch(/\.shell-main \{[^}]*padding-left: max\(var\(--page-pad\), env\(safe-area-inset-left\)\)/);
+    for (const f of ['shell.css', 'kit.css', 'screens.css']) {
+      const css = readFileSync(`src/ui/styles/${f}`, 'utf8').replace(/\s+/g, ' ');
+      expect(css, f).not.toMatch(/\.(shell-main|dash)[^{]*\{[^}]*max-width/);
+    }
+  });
+
   it('small labels use the muted token, never a hard-coded grey', () => {
     const css = readFileSync('src/ui/styles/shell.css', 'utf8').replace(/\s+/g, ' ');
     expect(css).not.toMatch(/#6f7f94/i);

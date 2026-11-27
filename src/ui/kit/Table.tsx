@@ -22,7 +22,7 @@ export function Table(p: { columns: Column[]; rows: Record<string, ComponentChil
           {p.rows.map((r, i) => (
             <tr key={i}>
               {p.columns.map((c) => (
-                <td key={c.key} class={c.align === 'right' ? 'r' : ''}>{r[c.key]}</td>
+                <td key={c.key} class={c.align === 'right' ? 'r' : ''} data-label={c.header}>{r[c.key]}</td>
               ))}
             </tr>
           ))}

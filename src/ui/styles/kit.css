@@ -96,3 +96,17 @@
 .k-seg button.on { background: var(--card); color: var(--ink); font-weight: 600; box-shadow: 0 1px 3px rgba(23, 63, 117, 0.14); }
 .k-seg button:focus-visible { outline: 2px solid var(--blue); outline-offset: 1px; }
 @media (max-width: 1099.98px) { .k-seg button { min-height: 44px; } }
+
+/* below 900px a table becomes one card per row: header text as a label in front of each value */
+@media (max-width: 899.98px) {
+  .k-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  .k-table, .k-table tbody, .k-table tr, .k-table td { display: block; width: 100%; }
+  .k-table tr { padding: 8px 0; border-bottom: 1px solid var(--line); }
+  .k-table td { display: flex; justify-content: space-between; gap: 12px; padding: 4px 0; border: 0; text-align: right; overflow-wrap: anywhere; }
+  .k-table td::before { content: attr(data-label); flex: none; max-width: 45%; color: var(--muted); font-size: var(--fs-12); font-weight: 600; text-align: left; }
+  .k-table-wrap { overflow-x: visible; }
+}
+/* legends and long amounts wrap instead of overflowing */
+.c-legend-inline { flex-wrap: wrap; row-gap: 4px; }
+.c-legend .vl { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.k-stat-value { overflow-wrap: anywhere; }

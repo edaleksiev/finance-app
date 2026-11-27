@@ -99,6 +99,11 @@ describe('Dashboard', () => {
     expect(within(stats).getByTestId('stat-income').textContent).toContain('1.000,00 ₺');
     expect(within(stats).getByTestId('stat-expense').textContent).toContain('300,00 ₺');
     expect(within(stats).getByTestId('stat-loans').textContent).toContain('0,00 ₺');
+    // the hero follows the switcher; the other currencies move to the chips
+    expect(screen.getByTestId('hero-primary').textContent).toContain('700,00 ₺');
+    expect(screen.getByTestId('hero-chips').textContent).toContain('2.790,00 €');
+    expect(screen.getByTestId('hero-chips').textContent).not.toContain('₺');
+    expect(screen.getByTestId('hero').textContent).toContain('1.000,00 ₺'); // period income in TRY
   });
 
   it('one space: its pay period, no currency switcher', () => {

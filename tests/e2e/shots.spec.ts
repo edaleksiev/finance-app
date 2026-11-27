@@ -1,7 +1,7 @@
 // Screenshot harness. Run with `npm run shots -- <route...>` (default: dashboard); not part of `npm test`.
 // Starts the vite dev server, seeds the in-memory demo vault (`?dev-memory-remote&dev-seed[=member]`)
 // and saves shots/<route>-<viewport>-<role>.png for every viewport × role. Fails on any page error or
-// console error, and when the phone tab bar would cover the end of a page.
+// console error, when the phone tab bar would cover the end of a page, and when content overflows its card.
 import { spawn } from 'node:child_process';
 import { mkdirSync } from 'node:fs';
 import { chromium, type Page } from 'playwright-core';
@@ -13,6 +13,7 @@ const CHROME = process.env.CHROME_PATH ?? '/usr/bin/google-chrome';
 
 const VIEWPORTS = [
   { name: 'desktop', width: 1440, height: 900 },
+  { name: 'desktop-wide', width: 1920, height: 1080 },
   { name: 'ipad-portrait', width: 1024, height: 1366 },
   { name: 'ipad-landscape', width: 1366, height: 1024 },
   { name: 'iphone', width: 390, height: 844 },
@@ -62,6 +63,47 @@ async function checkTabBarClearance(page: Page, label: string): Promise<void> {
   await page.evaluate(() => window.scrollTo(0, 0));
 }
 
+/**
+ * Nothing may overflow horizontally: cards, stat cards, tables and legends must not scroll sideways, and no
+ * visible descendant may stick out of its card (text boxes, numbers, chart parts).
+ */
+async function checkNoOverflow(page: Page, label: string): Promise<void> {
+  const bad = await page.evaluate(() => {
+    const out: string[] = [];
+    const name = (el: Element) => {
+      const cls = typeof el.className === 'string' ? el.className : el.getAttribute('class') ?? '';
+      return `${el.tagName.toLowerCase()}${cls ? '.' + cls.trim().split(/\s+/).join('.') : ''}`;
+    };
+    const visible = (el: Element) => {
+      const cs = getComputedStyle(el);
+      if (cs.visibility === 'hidden' || cs.display === 'none') return false;
+      if (el.closest('.sr-only')) return false;
+      const r = el.getBoundingClientRect();
+      return r.width > 0 && r.height > 0;
+    };
+    const boxes = ['.k-card', '.k-stat', '.k-table-wrap', '.k-table', '.c-legend', '.c-legend-inline', '.dash-flow', '.dash-chip', '.shell-main'];
+    for (const el of document.querySelectorAll<HTMLElement>(boxes.join(','))) {
+      if (!visible(el)) continue;
+      if (el.scrollWidth > el.clientWidth + 1) out.push(`${name(el)} scrolls sideways (${el.scrollWidth} > ${el.clientWidth})`);
+    }
+    for (const card of document.querySelectorAll<HTMLElement>('.k-card, .k-stat')) {
+      if (!visible(card)) continue;
+      const c = card.getBoundingClientRect();
+      for (const el of card.querySelectorAll('*')) {
+        if (!visible(el)) continue;
+        const r = el.getBoundingClientRect();
+        if (r.left < c.left - 1 || r.right > c.right + 1) {
+          out.push(`${name(el)} "${(el.textContent ?? '').trim().slice(0, 30)}" sticks out of ${name(card)} (${Math.round(r.left)}–${Math.round(r.right)} vs ${Math.round(c.left)}–${Math.round(c.right)})`);
+          break;
+        }
+      }
+    }
+    if (document.documentElement.scrollWidth > window.innerWidth + 1) out.push(`page scrolls sideways (${document.documentElement.scrollWidth} > ${window.innerWidth})`);
+    return out;
+  });
+  if (bad.length > 0) throw new Error(`${label}: horizontal overflow\n  ${bad.slice(0, 10).join('\n  ')}`);
+}
+
 async function main(): Promise<void> {
   mkdirSync(OUT, { recursive: true });
   const server = spawn('npx', ['vite', '--port', String(PORT), '--strictPort', '--host', '127.0.0.1'], { stdio: 'ignore', detached: true });
@@ -103,6 +145,7 @@ async function main(): Promise<void> {
           }, route);
           await settle(page);
           if (vp.name === 'iphone') await checkTabBarClearance(page, `${route} ${vp.name} ${role.name}`);
+          await checkNoOverflow(page, `${route} ${vp.name} ${role.name}`);
           const file = `${OUT}/${route.replace(/[^A-Za-z0-9_-]+/g, '-')}-${vp.name}-${role.name}.png`;
           // grow the window to the page height instead of a stitched full-page shot, so fixed and sticky
           // parts (tab bar, sidebar) sit where a user sees them at the end of the page

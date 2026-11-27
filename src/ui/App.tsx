@@ -40,7 +40,6 @@ const TITLES: Record<string, MsgKey> = {
   people: 'nav.family',
   import: 'import.title',
   settings: 'nav.settings',
-  overview: 'ov.title',
   more: 'nav.more',
 };
 
@@ -133,7 +132,7 @@ export function App() {
     </>
   );
   if (shell) {
-    const title = route.name === 'spaces' || route.name === 'home' ? t('home.title') : t(TITLES[route.name] ?? 'home.title');
+    const title = t(TITLES[route.name] ?? 'nav.dashboard');
     return (
       <Shell title={title}>
         {notices}

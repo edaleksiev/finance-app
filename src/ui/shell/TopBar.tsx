@@ -73,7 +73,7 @@ export function TopBar(p: {
   engine: ScreenEngine;
 }) {
   const now = useNow();
-  const date = new Intl.DateTimeFormat(getLang() === 'tr' ? 'tr-TR' : 'en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }).format(now);
+  const date = new Intl.DateTimeFormat(getLang() === 'tr' ? 'tr-TR' : 'en-GB', p.bp === 'phone' ? { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' } : { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }).format(now);
   return (
     <header class="topbar">
       {p.bp === 'tablet' ? (

@@ -1,7 +1,7 @@
 /* Screen layouts. Breakpoints as in shell.css: phone < 700px, tablet 700–1099px, desktop >= 1100px. */
 
 /* ---------- dashboard ---------- */
-.dash { display: grid; gap: 20px; max-width: 1320px; margin: 0 auto; }
+.dash { display: grid; gap: 20px; }
 .dash > * { min-width: 0; margin: 0; }
 .dash .k-card { margin: 0; padding: 20px; border-radius: 16px; box-shadow: 0 1px 3px rgba(23, 63, 117, 0.05); }
 .dash .k-card-head { flex-wrap: wrap; align-items: center; margin-bottom: 16px; }
@@ -17,9 +17,13 @@
   position: relative; overflow: hidden; display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 24px;
   padding: 28px 32px; border-radius: 20px; border: 0;
 }
-.dash-hero::before, .dash-hero::after { content: ''; position: absolute; border-radius: 50%; pointer-events: none; }
-.dash-hero::before { right: -90px; top: -150px; width: 380px; height: 380px; background: radial-gradient(circle, rgba(255, 255, 255, 0.16), rgba(255, 255, 255, 0) 68%); }
-.dash-hero::after { left: 38%; bottom: -190px; width: 320px; height: 320px; background: rgba(255, 255, 255, 0.05); }
+.dash .dash-hero {
+  /* soft light circles drawn as background layers, so nothing sticks out of the card */
+  background:
+    radial-gradient(circle at 96% -20%, rgba(255, 255, 255, 0.16), rgba(255, 255, 255, 0) 34%),
+    radial-gradient(circle at 46% 150%, rgba(255, 255, 255, 0.06) 0 32%, rgba(255, 255, 255, 0) 32.3%),
+    var(--hero-bg);
+}
 .dash-hero > * { position: relative; z-index: 1; min-width: 0; }
 .dash-hero-label { display: flex; align-items: center; gap: 8px; font-size: var(--fs-14); font-weight: 500; color: rgba(255, 255, 255, 0.82); }
 .dash-hero-amount { margin-top: 8px; font-size: 44px; font-weight: 700; line-height: 1.1; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
@@ -120,6 +124,13 @@
 .dash-tx-title { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dash-tx-col, .dash-tx-head { display: none; }
 
+/* wide desktop: the chart gets two thirds of the row */
+@media (min-width: 1600px) {
+  .dash, .dash-row { gap: 24px; }
+  .dash-row-charts { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); }
+  .dash-stats { gap: 20px; }
+}
+
 /* desktop: recent transactions as table columns */
 @media (min-width: 1100px) {
   .dash-tx-list .dash-tx { display: grid; grid-template-columns: minmax(0, 2.2fr) minmax(0, 1.3fr) minmax(0, 1.3fr) minmax(0, 0.8fr) minmax(0, 1fr); gap: 16px; }
@@ -142,6 +153,10 @@
   .dash-row-charts { grid-template-columns: minmax(0, 1fr); }
   .dash-row-charts .dash-breakdown .c-donut { justify-content: center; gap: 40px; }
   .dash .dash-due-act { min-height: 44px; }
+  .dash-more { display: inline-flex; align-items: center; min-height: 44px; }
+  /* amount above its action, so the name keeps room in a half-width card */
+  .dash-due { grid-template-columns: auto minmax(0, 1fr) auto; grid-template-areas: 'date text amt' 'date text act'; }
+  .dash-due-act { justify-self: end; }
   .dash-space { min-height: 64px; }
 }
 @media (min-width: 700px) and (max-width: 1099.98px) {
@@ -176,7 +191,5 @@
   .dash-chart .k-card-action { display: block; }
   .dash-chart .k-seg { display: flex; width: 100%; }
   .dash-chart .k-seg button { flex: 1; padding: 0 6px; }
-  .dash-due { grid-template-columns: auto minmax(0, 1fr) auto; grid-template-areas: 'date text amt' 'date text act'; }
-  .dash-due-act { justify-self: end; }
   .dash-space { padding: 10px 6px; }
 }

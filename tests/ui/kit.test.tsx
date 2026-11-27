@@ -213,3 +213,12 @@ describe('overlay focus and backdrop', () => {
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 });
+
+describe('Table on narrow screens', () => {
+  it('labels every cell with its column header so rows can collapse into cards below 900px', () => {
+    const { container } = render(<Table columns={[{ key: 'a', header: 'Name' }, { key: 'b', header: 'Amount', align: 'right' }]} rows={[{ a: 'x', b: '1,00 €' }]} empty="-" />);
+    expect([...container.querySelectorAll('td')].map((td) => td.getAttribute('data-label'))).toEqual(['Name', 'Amount']);
+    const css = readFileSync('src/ui/styles/kit.css', 'utf8').replace(/\s+/g, ' ');
+    expect(css).toMatch(/@media \(max-width: 899\.98px\) \{ \.k-table thead/);
+  });
+});
