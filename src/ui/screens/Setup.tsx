@@ -112,12 +112,11 @@ export function Setup() {
     }
   }
 
-  const stepLabel = step < TOTAL ? <p class="ok">{t('setup.step', { n: step + 1, total: TOTAL })}</p> : null;
+  const steps = { n: step + 1, total: TOTAL };
 
   if (step === 0) {
     return (
-      <Card title={t('setup.langTitle')}>
-        {stepLabel}
+      <Card title={t('setup.langTitle')} steps={steps}>
         <LangSwitch lang={app.settings.lang} onChange={app.changeLang} />
         <div class="row">
           <button type="button" onClick={next}>{t('common.next')}</button>
@@ -128,8 +127,7 @@ export function Setup() {
   }
   if (step === 1) {
     return (
-      <Card title={t('setup.githubTitle')}>
-        {stepLabel}
+      <Card title={t('setup.githubTitle')} steps={steps}>
         <p>{t('setup.githubIntro')}</p>
         <form
           onSubmit={(e) => {
@@ -153,8 +151,7 @@ export function Setup() {
   }
   if (step === 2) {
     return (
-      <Card title={t('setup.adminTitle')}>
-        {stepLabel}
+      <Card title={t('setup.adminTitle')} steps={steps}>
         <form
           onSubmit={(e) => {
             e.preventDefault();
@@ -175,8 +172,7 @@ export function Setup() {
   }
   if (step === 3) {
     return (
-      <Card title={t('setup.spaceTitle')}>
-        {stepLabel}
+      <Card title={t('setup.spaceTitle')} steps={steps}>
         <form
           onSubmit={(e) => {
             e.preventDefault();

@@ -182,5 +182,8 @@ export async function runDevSeed(role: 'admin' | 'member'): Promise<void> {
   if (role === 'admin') await startSession(admin, { loginCode: v.loginCode });
   else await startSession(member);
   go('/dashboard');
+  // ids for the screenshot harness (`s/{main}/debts` etc.): only spaces the signed-in user holds
+  const ids: Record<string, ID> = role === 'admin' ? { main: personal, fx: second, shared, debt: carLoan } : { main: shared, shared };
+  document.documentElement.dataset.devSpaces = JSON.stringify(ids);
   document.documentElement.dataset.devSeed = 'done';
 }

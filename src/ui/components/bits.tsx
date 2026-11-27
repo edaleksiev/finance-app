@@ -45,11 +45,35 @@ export function ErrorLine({ k }: { k?: MsgKey | '' }) {
   ) : null;
 }
 
-export function Card(p: { title: string; children: ComponentChildren }) {
+/**
+ * Auth layout (lock, setup, join, device choice, recovery): no app shell, one centred card on the brand
+ * background with the app logo. `steps` shows a progress indicator (setup).
+ */
+export function Card(p: { title: string; children: ComponentChildren; steps?: { n: number; total: number } }) {
   return (
-    <main class="card">
-      <h1>{p.title}</h1>
-      {p.children}
+    <main class="auth">
+      <div class="auth-card">
+        <div class="auth-brand">
+          <span class="brand-mark" aria-hidden="true">
+            {t('app.name').slice(0, 1)}
+          </span>
+          <span class="brand-name">{t('app.name')}</span>
+        </div>
+        {p.steps ? (
+          <div class="auth-steps-wrap">
+            <ol class="auth-steps" aria-label={t('setup.step', { n: p.steps.n, total: p.steps.total })}>
+              {Array.from({ length: p.steps.total }, (_, i) => (
+                <li key={i} class={i + 1 < p.steps!.n ? 'done' : i + 1 === p.steps!.n ? 'on' : undefined} aria-current={i + 1 === p.steps!.n ? 'step' : undefined}>
+                  <span class="sr-only">{i + 1}</span>
+                </li>
+              ))}
+            </ol>
+            <p class="auth-step-label" aria-hidden="true">{t('setup.step', { n: p.steps.n, total: p.steps.total })}</p>
+          </div>
+        ) : null}
+        <h1>{p.title}</h1>
+        {p.children}
+      </div>
     </main>
   );
 }

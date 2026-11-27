@@ -168,6 +168,29 @@ describe('unconfigured device', () => {
     await own();
     expect(await screen.findByLabelText('Invite code')).toBeTruthy();
   });
+  it('auth screens render without the app shell, in the centred brand layout', async () => {
+    const { container } = render(<App />);
+    await screen.findByText('Where are you using this app?');
+    const noShell = () => {
+      expect(container.querySelector('.shell')).toBeNull();
+      expect(screen.queryByRole('navigation')).toBeNull();
+      expect(container.querySelector('.auth .auth-card')).toBeTruthy();
+      expect(container.querySelector('.auth .brand-mark')).toBeTruthy();
+    };
+    noShell();
+    await own();
+    await screen.findByRole('heading', { name: 'Unlock' });
+    noShell();
+    location.hash = '#/join';
+    await screen.findByLabelText('Invite code');
+    noShell();
+    location.hash = '#/setup';
+    await screen.findByRole('button', { name: 'Next' });
+    noShell();
+    const steps = screen.getByRole('list', { name: 'Step 1 of 4' });
+    expect(steps.querySelectorAll('li')).toHaveLength(4);
+    expect(steps.querySelector('[aria-current="step"]')).toBeTruthy();
+  });
   it('redirects a signed-in user away from #/join', async () => {
     chooseMode('ephemeral');
     await startSession(vault.session);

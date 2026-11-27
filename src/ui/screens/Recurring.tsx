@@ -1,3 +1,4 @@
+import type { ComponentChildren } from 'preact';
 import { useState } from 'preact/hooks';
 import { newId } from '../../core/ids';
 import { formatAmount, parseAmount, type Currency } from '../../core/money';
@@ -7,6 +8,11 @@ import { t } from '../../i18n';
 import { AmountInput, CurrencySelect, plainAmount } from '../components/Amount';
 import { parseInt10, useSaver, validPeriodKey } from '../components/forms';
 import { spaceName, useCtx, type ScreenCtx } from '../ctx';
+import { Icon } from '../icons';
+import { Badge } from '../kit/Badge';
+import { Button } from '../kit/Button';
+import { Card } from '../kit/Card';
+import { Table } from '../kit/Table';
 
 export function Recurring(p: ScreenCtx & { spaceId: ID }) {
   const ctx = useCtx(p);
@@ -74,115 +80,133 @@ export function Recurring(p: ScreenCtx & { spaceId: ID }) {
 
   const all = Object.values(state.recurring).sort((a, b) => a.name.localeCompare(b.name));
   const isEnded = (r: Rec) => r.toPeriod !== undefined && r.toPeriod < nowKey;
-  const row = (r: Rec) => (
-    <li key={r.id} class="spread" data-testid={`rec-${r.id}`}>
-      <span>
-        <strong>{r.name}</strong>
-        <br />
-        <small>
-          {t('rec.line', { day: r.dayOfMonth, amount: fmt(r.kind === 'expense' ? -r.amount : r.amount, r.currency), from: r.fromPeriod, to: r.toPeriod ?? t('rec.open') })}
-        </small>
-      </span>
-      {confirmId === r.id ? (
-        <span role="group">
-          <small>{t('common.confirmDelete')}</small>
-          <button type="button" disabled={saver.busy} onClick={() => void del(r.id)}>{t('common.confirmYes')}</button>
-          <button type="button" class="secondary" onClick={() => setConfirmId('')}>{t('common.cancel')}</button>
-        </span>
-      ) : (
-        <span class="row">
-          <button type="button" class="secondary" onClick={() => startEdit(r)}>{t('common.edit')}</button>
-          <button type="button" class="secondary" onClick={() => setConfirmId(r.id)}>{t('common.delete')}</button>
-        </span>
-      )}
-    </li>
+  const catOf = (r: Rec) => (r.categoryId ? state.category[r.categoryId] : undefined);
+  const table = (list: Rec[]) => (
+    <Table
+      class="mg-rec-table"
+      empty={t('rec.none')}
+      columns={[
+        { key: 'name', header: t('rec.name'), class: 'c-name' },
+        { key: 'kind', header: t('rec.kind'), class: 'c-kind' },
+        { key: 'amount', header: t('rec.amount'), align: 'right', class: 'c-amt' },
+        { key: 'day', header: t('rec.dayShort'), align: 'right', class: 'c-day' },
+        { key: 'period', header: t('rec.col.period'), class: 'c-period' },
+        { key: 'act', header: t('common.actions'), align: 'right', class: 'mg-act' },
+      ]}
+      rowProps={(i) => ({ key: list[i].id, testId: `rec-${list[i].id}`, class: editing === list[i].id ? 'editing' : undefined })}
+      rows={list.map((r) => {
+        const c = catOf(r);
+        return {
+          name: (
+            <span class="mg-name">
+              <span class={`mg-icon sm ${r.kind === 'income' ? 'tone-green' : 'tone-coral'}`} aria-hidden="true">
+                {c ? <span class="mg-emoji">{c.icon}</span> : <Icon name={r.debtId ? 'loans' : 'recurring'} size={18} />}
+              </span>
+              <span class="mg-name-text">
+                <strong>{r.name}</strong>
+                {c ? <small>{c.name}</small> : null}
+              </span>
+            </span>
+          ),
+          kind: <Badge tone={r.kind === 'income' ? 'green' : 'coral'}>{r.kind === 'income' ? t('rec.income') : t('rec.expense')}</Badge>,
+          amount: <span class={`mg-amt${r.kind === 'income' ? ' in' : ''}`}>{fmt(r.kind === 'expense' ? -r.amount : r.amount, r.currency)}</span>,
+          day: r.dayOfMonth,
+          period: `${r.fromPeriod} – ${r.toPeriod ?? t('rec.open')}`,
+          act:
+            confirmId === r.id ? (
+              <span role="group" class="mg-confirm">
+                <small>{t('common.confirmDelete')}</small>
+                <Button class="danger sm" disabled={saver.busy} onClick={() => void del(r.id)}>{t('common.confirmYes')}</Button>
+                <Button variant="outline" class="sm" onClick={() => setConfirmId('')}>{t('common.cancel')}</Button>
+              </span>
+            ) : (
+              <span class="mg-row-btns">
+                <Button variant="ghost" class="sm" onClick={() => startEdit(r)}>{t('common.edit')}</Button>
+                <Button variant="ghost" class="sm mg-del" onClick={() => setConfirmId(r.id)}>{t('common.delete')}</Button>
+              </span>
+            ),
+        };
+      })}
+    />
   );
   const active = all.filter((r) => !isEnded(r));
   const ended = all.filter(isEnded);
+  const field = (label: string, input: ComponentChildren) => (
+    <div class="field">
+      <label>
+        <span>{label}</span>
+        {input}
+      </label>
+    </div>
+  );
 
   return (
-    <div class="card">
-      <h2 class="page-title">{t('recur.title')}</h2>
-      <p><a href={`#/s/${encodeURIComponent(p.spaceId)}`}>{t('common.backDash')}</a></p>
-      <p class="note">{spaceName(state, p.spaceId)}</p>
+    <div class="dash mg mg-rec">
+      <div class="dash-head">
+        <div>
+          <h2 class="dash-title">{t('recur.title')}</h2>
+          <p class="dash-period">{spaceName(state, p.spaceId)}</p>
+        </div>
+        <div class="dash-head-actions">
+          <a class="k-btn outline" href={`#/s/${encodeURIComponent(p.spaceId)}`}>{t('common.backDash')}</a>
+        </div>
+      </div>
       {saver.err ? <p class="error" role="alert">{t('common.saveFailed')}</p> : null}
-      <section class="section">
-        <h2>{t('rec.active')}</h2>
-        {active.length === 0 ? <p class="note">{t('rec.none')}</p> : null}
-        <ul class="list">{active.map(row)}</ul>
-      </section>
-      {ended.length > 0 ? (
-        <section class="section">
-          <h2>{t('rec.ended')}</h2>
-          <ul class="list">{ended.map(row)}</ul>
-        </section>
-      ) : null}
+      <div class="dash-row mg-split">
+        <div class="mg-col">
+          <Card title={t('rec.active')} subtitle={t('rec.count', { n: active.length })} class="mg-table">
+            {table(active)}
+          </Card>
+          {ended.length > 0 ? (
+            <Card title={t('rec.ended')} subtitle={t('rec.count', { n: ended.length })} class="mg-table">
+              {table(ended)}
+            </Card>
+          ) : null}
+        </div>
 
-      <section class="section">
-        <h2>{editing ? t('rec.editTitle') : t('rec.new')}</h2>
-        <div class="field">
-          <label>
-            <span>{t('rec.name')}</span>
-            <input type="text" value={name} autoComplete="off" onInput={(e) => setName(e.currentTarget.value)} />
-          </label>
-        </div>
-        <div class="field">
-          <label>
-            <span>{t('rec.kind')}</span>
-            <select value={kind} onChange={(e) => setKind(e.currentTarget.value as 'expense' | 'income')}>
-              <option value="expense">{t('rec.expense')}</option>
-              <option value="income">{t('rec.income')}</option>
-            </select>
-          </label>
-        </div>
-        <AmountInput label={t('rec.amount')} value={amount} onInput={setAmount} />
-        {currencies.length > 1 ? <CurrencySelect label={t('rec.currency')} value={cur} options={currencies} onChange={setCurrency} /> : null}
-        <div class="field">
-          <label>
-            <span>{t('rec.category')}</span>
-            <select value={categoryId} onChange={(e) => setCategoryId(e.currentTarget.value)}>
-              <option value="">{t('rec.noCategory')}</option>
-              {cats.map((c) => (
-                <option key={c.id} value={c.id}>{c.icon} {c.name}</option>
-              ))}
-            </select>
-          </label>
-        </div>
-        <div class="field">
-          <label>
-            <span>{t('rec.day')}</span>
-            <input type="text" inputMode="numeric" value={day} autoComplete="off" onInput={(e) => setDay(e.currentTarget.value)} />
-          </label>
-        </div>
-        <div class="field">
-          <label>
-            <span>{t('rec.from')}</span>
-            <input type="text" value={from} autoComplete="off" onInput={(e) => setFrom(e.currentTarget.value)} />
-          </label>
-        </div>
-        <div class="field">
-          <label>
-            <span>{t('rec.to')}</span>
-            <input type="text" value={to} autoComplete="off" onInput={(e) => setTo(e.currentTarget.value)} />
-          </label>
-        </div>
-        <div class="field">
-          <label>
-            <span>{t('rec.debt')}</span>
-            <select value={debtId} onChange={(e) => setDebtId(e.currentTarget.value)}>
-              <option value="">{t('rec.noDebt')}</option>
-              {debts.map((d) => (
-                <option key={d.id} value={d.id}>{d.name}</option>
-              ))}
-            </select>
-          </label>
-        </div>
-        {tried && !valid ? <p class="error" role="alert">{t('rec.invalid')}</p> : null}
-        <div class="row">
-          <button type="button" disabled={saver.busy} onClick={() => void save()}>{t('common.save')}</button>
-          {editing ? <button type="button" class="secondary" onClick={reset}>{t('common.cancel')}</button> : null}
-        </div>
-      </section>
+        <Card title={editing ? t('rec.editTitle') : t('rec.new')} class="mg-form-card">
+          <div class="mg-fields one">
+            {field(t('rec.name'), <input type="text" value={name} autoComplete="off" onInput={(e) => setName(e.currentTarget.value)} />)}
+            {field(
+              t('rec.kind'),
+              <select value={kind} onChange={(e) => setKind(e.currentTarget.value as 'expense' | 'income')}>
+                <option value="expense">{t('rec.expense')}</option>
+                <option value="income">{t('rec.income')}</option>
+              </select>,
+            )}
+            <AmountInput label={t('rec.amount')} value={amount} onInput={setAmount} />
+            {currencies.length > 1 ? <CurrencySelect label={t('rec.currency')} value={cur} options={currencies} onChange={setCurrency} /> : null}
+            {field(
+              t('rec.category'),
+              <select value={categoryId} onChange={(e) => setCategoryId(e.currentTarget.value)}>
+                <option value="">{t('rec.noCategory')}</option>
+                {cats.map((c) => (
+                  <option key={c.id} value={c.id}>{c.icon} {c.name}</option>
+                ))}
+              </select>,
+            )}
+            {field(t('rec.day'), <input type="text" inputMode="numeric" value={day} autoComplete="off" onInput={(e) => setDay(e.currentTarget.value)} />)}
+            <div class="mg-pair">
+              {field(t('rec.from'), <input type="text" value={from} autoComplete="off" onInput={(e) => setFrom(e.currentTarget.value)} />)}
+              {field(t('rec.to'), <input type="text" value={to} autoComplete="off" onInput={(e) => setTo(e.currentTarget.value)} />)}
+            </div>
+            {field(
+              t('rec.debt'),
+              <select value={debtId} onChange={(e) => setDebtId(e.currentTarget.value)}>
+                <option value="">{t('rec.noDebt')}</option>
+                {debts.map((d) => (
+                  <option key={d.id} value={d.id}>{d.name}</option>
+                ))}
+              </select>,
+            )}
+          </div>
+          {tried && !valid ? <p class="error" role="alert">{t('rec.invalid')}</p> : null}
+          <div class="mg-actions">
+            <Button disabled={saver.busy} onClick={() => void save()}>{t('common.save')}</Button>
+            {editing ? <Button variant="outline" onClick={reset}>{t('common.cancel')}</Button> : null}
+          </div>
+        </Card>
+      </div>
     </div>
   );
 }

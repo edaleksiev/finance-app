@@ -1,4 +1,4 @@
-/* UI kit. Classes are prefixed k- so legacy .card/.badge/.sheet rules keep working. */
+/* UI kit. Classes are prefixed k-. */
 .icon { flex: none; vertical-align: middle; }
 
 .hero, .k-card.hero { background: var(--hero-bg); color: #fff; box-shadow: var(--shadow); border-color: transparent; }

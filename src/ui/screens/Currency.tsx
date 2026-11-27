@@ -10,6 +10,11 @@ import { parseRate } from '../components/forms';
 import { PeriodPicker, usePeriod } from '../components/PeriodPicker';
 import { spaceName, useCtx, type ScreenCtx } from '../ctx';
 import { go } from '../router';
+import { Icon } from '../icons';
+import { Badge } from '../kit/Badge';
+import { Card } from '../kit/Card';
+import { StatCard } from '../kit/StatCard';
+import { Table } from '../kit/Table';
 
 const enc = encodeURIComponent;
 
@@ -56,82 +61,122 @@ export function Currency(p: ScreenCtx & { spaceId: ID }) {
   );
 
   return (
-    <div class="card">
-      <h2 class="page-title">{t('fx.title')}</h2>
-      <p><a href={`#/s/${enc(p.spaceId)}`}>{t('common.backDash')}</a></p>
-      <p class="note">{spaceName(state, p.spaceId)}</p>
-      <PeriodPicker period={per} shift={shift} onShift={setShift} />
-
-      <section class="section">
-        <h2>{t('fx.balances')}</h2>
-        <ul class="list">
-          {currencies.map((c) => (
-            <li key={c} class="spread"><span>{c}</span><strong>{fmt(bal[c] ?? 0, c)}</strong></li>
-          ))}
-        </ul>
-      </section>
-
-      <section class="section">
-        <h2>{t('fx.transfers')}</h2>
-        {transfersIn.length === 0 ? <p class="note">{t('fx.noTransfers')}</p> : null}
-        <ul class="list">
-          {transfersIn.map((x) => (
-            <li key={x.id} class="spread"><span>{x.date}</span><span>{fmt(x.amount, x.currency)}</span></li>
-          ))}
-        </ul>
-      </section>
-
-      <section class="section">
-        <h2>{t('fx.exchanges')}</h2>
-        {exPer.length === 0 ? <p class="note">{t('fx.noExchanges')}</p> : null}
-        <ul class="list">
-          {exPer.map((x) => (
-            <li key={x.id} class="spread" data-testid={`ex-${x.id}`}>
-              <span>
-                {x.date} · {t('fx.exchangeLine', { from: fmt(x.fromAmount, x.fromCurrency), to: fmt(x.toAmount, x.toCurrency) })}
-              </span>
-              <small>{t('fx.rateLine', { rate: rateText(x.fromAmount, x.toAmount, dec) })}</small>
-            </li>
-          ))}
-        </ul>
-        {avgs.length > 0 ? <h3>{t('fx.avgRates')}</h3> : null}
-        <ul class="list">
-          {avgs.map((x) => (
-            <li key={x.a + x.b} data-testid={`avg-${x.a}-${x.b}`}>{t('fx.avgLine', { from: x.a, to: x.b, rate: x.r.toFixed(4).replace('.', dec) })}</li>
-          ))}
-        </ul>
-      </section>
-
-      <section class="section">
-        <h2>{t('fx.calc')}</h2>
-        <AmountInput label={t('fx.sendAmount')} value={amount} onInput={setAmount} />
-        <CurrencySelect label={t('fx.fromCurrency')} value={from} options={currencies} onChange={(c) => { setFromC(c); setRateIn(null); }} />
-        <CurrencySelect label={t('fx.toCurrency')} value={to ?? ''} options={toOpts} onChange={(c) => { setToC(c); setRateIn(null); }} />
-        <div class="field">
-          <label>
-            <span>{t('fx.rate')}</span>
-            <input type="text" inputMode="decimal" autoComplete="off" value={rateText_} onInput={(e) => setRateIn(e.currentTarget.value)} />
-          </label>
+    <div class="dash mg mg-fx">
+      <div class="dash-head">
+        <div>
+          <h2 class="dash-title">{t('fx.title')}</h2>
+          <p class="dash-period">{spaceName(state, p.spaceId)}</p>
         </div>
-        {!res && amount !== '' ? <p class="error" role="alert">{t('fx.invalid')}</p> : null}
-        {res && to ? (
-          <div data-testid="calc">
-            <p>{t('fx.converted')}: <strong>{fmt(res.converted, to)}</strong></p>
-            <p>{t('fx.available')}: <strong>{fmt(res.available, to)}</strong></p>
-            <h3>{t('fx.dueRows')}</h3>
-            {res.due.length === 0 ? <p class="note">{t('fx.noDue')}</p> : null}
-            <ul class="list">
-              {res.due.map((d) => (
-                <li key={d.debtId + d.dueDate} class="spread" data-testid={d.covered ? 'due-covered' : 'due-uncovered'}>
-                  <span>{d.dueDate} · {d.name} · {fmt(d.amount, to)}</span>
-                  <small>{d.covered ? t('fx.covered') : t('fx.uncovered')}</small>
-                </li>
-              ))}
-            </ul>
-            {res.shortfall > 0 ? <p class="error">{t('fx.shortfall', { amount: fmt(res.shortfall, to) })}</p> : <p class="ok">{t('fx.surplus', { amount: fmt(res.surplus, to) })}</p>}
-          </div>
-        ) : null}
+        <div class="dash-head-actions">
+          <PeriodPicker period={per} shift={shift} onShift={setShift} />
+          <a class="k-btn outline" href={`#/s/${enc(p.spaceId)}`}>{t('common.backDash')}</a>
+        </div>
+      </div>
+
+      <section class="mg-sec" aria-label={t('fx.balances')}>
+        <h3 class="mg-sec-title">{t('fx.balances')}</h3>
+        <div class="dash-stats mg-stats">
+          {currencies.map((c, i) => (
+            <div key={c}>
+              <StatCard icon="wallet" tone={(['blue', 'purple', 'green', 'coral'] as const)[i % 4]} label={c} value={fmt(bal[c] ?? 0, c)} />
+            </div>
+          ))}
+        </div>
       </section>
+
+      <div class="dash-row mg-split">
+        <div class="mg-col">
+          <Card title={t('fx.exchanges')} class="mg-table">
+            <Table
+              empty={t('fx.noExchanges')}
+              columns={[
+                { key: 'date', header: t('fx.col.date') },
+                { key: 'what', header: t('fx.col.exchange'), class: 'c-name' },
+                { key: 'rate', header: t('fx.rate'), align: 'right' },
+              ]}
+              rowProps={(i) => ({ key: exPer[i].id, testId: `ex-${exPer[i].id}` })}
+              rows={exPer.map((x) => ({
+                date: x.date,
+                what: (
+                  <span class="mg-name">
+                    <span class="mg-icon sm tone-purple" aria-hidden="true"><Icon name="exchange" size={18} /></span>
+                    <span>{t('fx.exchangeLine', { from: fmt(x.fromAmount, x.fromCurrency), to: fmt(x.toAmount, x.toCurrency) })}</span>
+                  </span>
+                ),
+                rate: <span class="mg-rate">{t('fx.rateLine', { rate: rateText(x.fromAmount, x.toAmount, dec) })}</span>,
+              }))}
+            />
+            {avgs.length > 0 ? (
+              <div class="fx-avgs">
+                <h3 class="mg-sec-title">{t('fx.avgRates')}</h3>
+                <ul class="fx-avg-list">
+                  {avgs.map((x) => (
+                    <li key={x.a + x.b} data-testid={`avg-${x.a}-${x.b}`}>{t('fx.avgLine', { from: x.a, to: x.b, rate: x.r.toFixed(4).replace('.', dec) })}</li>
+                  ))}
+                </ul>
+              </div>
+            ) : null}
+          </Card>
+
+          <Card title={t('fx.transfers')} class="mg-table">
+            <Table
+              empty={t('fx.noTransfers')}
+              columns={[
+                { key: 'date', header: t('fx.col.date') },
+                { key: 'amount', header: t('rec.amount'), align: 'right' },
+              ]}
+              rowProps={(i) => ({ key: transfersIn[i].id })}
+              rows={transfersIn.map((x) => ({ date: x.date, amount: <span class="mg-amt in">{fmt(x.amount, x.currency)}</span> }))}
+            />
+          </Card>
+        </div>
+
+        <Card title={t('fx.calc')} class="mg-form-card fx-calc">
+          <div class="mg-fields one">
+            <AmountInput label={t('fx.sendAmount')} value={amount} onInput={setAmount} />
+            <div class="mg-pair">
+              <CurrencySelect label={t('fx.fromCurrency')} value={from} options={currencies} onChange={(c) => { setFromC(c); setRateIn(null); }} />
+              <CurrencySelect label={t('fx.toCurrency')} value={to ?? ''} options={toOpts} onChange={(c) => { setToC(c); setRateIn(null); }} />
+            </div>
+            <div class="field">
+              <label>
+                <span>{t('fx.rate')}</span>
+                <input type="text" inputMode="decimal" autoComplete="off" value={rateText_} onInput={(e) => setRateIn(e.currentTarget.value)} />
+              </label>
+            </div>
+          </div>
+          {!res && amount !== '' ? <p class="error" role="alert">{t('fx.invalid')}</p> : null}
+          {res && to ? (
+            <div class="fx-result" data-testid="calc">
+              <dl class="fx-figures">
+                <div>
+                  <dt>{t('fx.converted')}</dt>
+                  <dd><strong>{fmt(res.converted, to)}</strong></dd>
+                </div>
+                <div>
+                  <dt>{t('fx.available')}</dt>
+                  <dd><strong>{fmt(res.available, to)}</strong></dd>
+                </div>
+              </dl>
+              <h3 class="mg-sec-title">{t('fx.dueRows')}</h3>
+              {res.due.length === 0 ? <p class="mg-muted">{t('fx.noDue')}</p> : null}
+              <ul class="fx-due">
+                {res.due.map((d) => (
+                  <li key={d.debtId + d.dueDate} data-testid={d.covered ? 'due-covered' : 'due-uncovered'}>
+                    <span class="fx-due-text">{d.dueDate} · {d.name} · {fmt(d.amount, to)}</span>
+                    <Badge tone={d.covered ? 'green' : 'coral'}>{d.covered ? t('fx.covered') : t('fx.uncovered')}</Badge>
+                  </li>
+                ))}
+              </ul>
+              {res.shortfall > 0 ? (
+                <p class="fx-verdict bad">{t('fx.shortfall', { amount: fmt(res.shortfall, to) })}</p>
+              ) : (
+                <p class="fx-verdict good">{t('fx.surplus', { amount: fmt(res.surplus, to) })}</p>
+              )}
+            </div>
+          ) : null}
+        </Card>
+      </div>
     </div>
   );
 }

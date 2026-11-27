@@ -28,8 +28,18 @@ const ROLES = [
   { name: 'member', seed: 'dev-seed=member' },
 ];
 
-const routes = process.argv.slice(2).filter((a) => a !== '--');
-if (routes.length === 0) routes.push('dashboard');
+const args = process.argv.slice(2).filter((a) => a !== '--');
+if (args.length === 0) args.push('dashboard');
+/**
+ * Signed-in routes may name seeded ids: `s/{main}/debts`, `s/{fx}/currency`, `s/{main}/debts?id={debt}`
+ * (resolved per role from the seed; a route whose id the role does not have is skipped for it).
+ * `auth:lock`, `auth:join`, `auth:setup`, `auth:recovery` are shot after locking; `auth:mode` (first-visit device
+ * choice) in a fresh, unseeded page. People and Import are admin-only (members are redirected): admin only.
+ */
+const routes = args.filter((r) => !r.startsWith('auth:'));
+const authRoutes = args.filter((r) => r.startsWith('auth:'));
+const ADMIN_ONLY = new Set(['people', 'import']);
+const fileName = (route: string) => route.replace(/[{}]/g, '').replace(/[^A-Za-z0-9_-]+/g, '-');
 
 async function waitForServer(): Promise<void> {
   for (let i = 0; i < 150; i++) {
@@ -109,6 +119,20 @@ async function checkNoOverflow(page: Page, label: string): Promise<void> {
   if (bad.length > 0) throw new Error(`${label}: horizontal overflow\n  ${bad.slice(0, 10).join('\n  ')}`);
 }
 
+/** One screenshot at a viewport: overflow check, then the full page height. */
+async function shoot(page: Page, vp: { width: number; height: number }, label: string, file: string): Promise<void> {
+  await page.setViewportSize({ width: vp.width, height: vp.height });
+  await settle(page);
+  await checkNoOverflow(page, label);
+  const h = await page.evaluate(() => document.documentElement.scrollHeight);
+  if (h > vp.height) {
+    await page.setViewportSize({ width: vp.width, height: h });
+    await settle(page);
+  }
+  await page.screenshot({ path: file, animations: 'disabled' });
+  await page.setViewportSize({ width: vp.width, height: vp.height });
+}
+
 async function main(): Promise<void> {
   mkdirSync(OUT, { recursive: true });
   const server = spawn('npx', ['vite', '--port', String(PORT), '--strictPort', '--host', '127.0.0.1'], { stdio: 'ignore', detached: true });
@@ -146,16 +170,29 @@ async function main(): Promise<void> {
       // the memory remote lives as long as the page: seed once per role, then only change hash and size
       await page.goto(`${BASE}?dev-memory-remote&${role.seed}#/lock`);
       await page.waitForFunction(() => document.documentElement.dataset.devSeed === 'done', undefined, { timeout: 120_000 });
+      const ids = JSON.parse((await page.evaluate(() => document.documentElement.dataset.devSpaces)) ?? '{}') as Record<string, string>;
+      const resolve = (r: string): string | null => {
+        let ok = true;
+        const out = r.replace(/\{(\w+)\}/g, (_, k: string) => {
+          if (!ids[k]) ok = false;
+          return encodeURIComponent(ids[k] ?? '');
+        });
+        return ok ? out : null;
+      };
+      const mine = routes.filter((r) => resolve(r) !== null && !(role.name === 'member' && ADMIN_ONLY.has(r.split(/[/?]/)[0])));
       for (const vp of VIEWPORTS) {
         await page.setViewportSize({ width: vp.width, height: vp.height });
-        for (const route of routes) {
+        for (const route of mine) {
+          const target = resolve(route)!;
           await page.evaluate((r) => {
             location.hash = '#/' + r;
-          }, route);
+          }, target);
           await settle(page);
+          const landed = await page.evaluate(() => location.hash);
+          if (landed !== '#/' + target && !target.startsWith('dashboard')) throw new Error(`${route} ${role.name}: redirected to ${landed}`);
           if (vp.name === 'iphone') await checkTabBarClearance(page, `${route} ${vp.name} ${role.name}`);
           await checkNoOverflow(page, `${route} ${vp.name} ${role.name}`);
-          const file = `${OUT}/${route.replace(/[^A-Za-z0-9_-]+/g, '-')}-${vp.name}-${role.name}.png`;
+          const file = `${OUT}/${fileName(route)}-${vp.name}-${role.name}.png`;
           // grow the window to the page height instead of a stitched full-page shot, so fixed and sticky
           // parts (tab bar, sidebar) sit where a user sees them at the end of the page
           const h = await page.evaluate(() => document.documentElement.scrollHeight);
@@ -179,7 +216,7 @@ async function main(): Promise<void> {
           await settle(page);
           const label = `${route} ${A4.name}-${media} ${role.name}`;
           await checkNoOverflow(page, label);
-          const file = `${OUT}/${route.replace(/[^A-Za-z0-9_-]+/g, '-')}-${A4.name}${media === 'print' ? '-print' : ''}-${role.name}.png`;
+          const file = `${OUT}/${fileName(route)}-${A4.name}${media === 'print' ? '-print' : ''}-${role.name}.png`;
           const h = await page.evaluate(() => document.documentElement.scrollHeight);
           if (h > A4.height) {
             await page.setViewportSize({ width: A4.width, height: h });
@@ -190,10 +227,59 @@ async function main(): Promise<void> {
           saved.push(file);
         }
         // the same page as a PDF file (what "Save as PDF" produces), for a look at the page breaks
-        const pdf = `${OUT}/${route.replace(/[^A-Za-z0-9_-]+/g, '-')}-${role.name}.pdf`;
+        const pdf = `${OUT}/${fileName(route)}-${role.name}.pdf`;
         await page.pdf({ path: pdf, format: 'A4', preferCSSPageSize: true, printBackground: true });
         saved.push(pdf);
         await page.emulateMedia({ media: 'screen' });
+      }
+      // auth screens (no shell): lock the seeded session, then lock / join / setup / recovery at every size
+      const locked = authRoutes.filter((r) => r !== 'auth:mode');
+      if (locked.length > 0) {
+        await page.setViewportSize({ width: VIEWPORTS[0].width, height: VIEWPORTS[0].height });
+        await page.evaluate(() => {
+          location.hash = '#/dashboard';
+        });
+        await settle(page);
+        await page.getByRole('button', { name: 'Profile' }).click();
+        await page.getByRole('button', { name: 'Lock', exact: true }).click();
+        await page.waitForFunction(() => location.hash === '#/lock');
+        for (const vp of VIEWPORTS) {
+          await page.setViewportSize({ width: vp.width, height: vp.height });
+          for (const route of locked) {
+            const name = route.slice('auth:'.length);
+            await page.evaluate((r) => {
+              location.hash = '#/' + (r === 'recovery' ? 'lock' : r);
+            }, name);
+            await settle(page);
+            if (name === 'recovery') {
+              await page.getByRole('button', { name: 'Use recovery phrase' }).click();
+              await settle(page);
+            }
+            await shoot(page, vp, `${route} ${vp.name} ${role.name}`, `${OUT}/auth-${name}-${vp.name}-${role.name}.png`);
+            saved.push(`${OUT}/auth-${name}-${vp.name}-${role.name}.png`);
+            if (name === 'recovery') {
+              await page.getByRole('button', { name: 'Back', exact: true }).click();
+              await settle(page);
+            }
+          }
+        }
+      }
+      await ctx.close();
+    }
+    if (authRoutes.includes('auth:mode')) {
+      const ctx = await browser.newContext();
+      const page = await ctx.newPage();
+      page.on('pageerror', (e) => errors.push(`[mode] page error: ${String(e)}`));
+      page.on('console', (m) => {
+        if (m.location().url.endsWith('/@vite/client')) return;
+        if (m.type() === 'error') errors.push(`[mode] console error: ${m.text()} (${m.location().url})`);
+      });
+      await page.goto(`${BASE}?dev-memory-remote#/lock`);
+      await page.getByText('Where are you using this app?').waitFor();
+      for (const vp of VIEWPORTS) {
+        const file = `${OUT}/auth-mode-${vp.name}.png`;
+        await shoot(page, vp, `auth:mode ${vp.name}`, file);
+        saved.push(file);
       }
       await ctx.close();
     }

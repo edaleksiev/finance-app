@@ -15,7 +15,6 @@
   flex: 1; min-width: 0; padding: 24px var(--page-pad);
   padding-left: max(var(--page-pad), env(safe-area-inset-left)); padding-right: max(var(--page-pad), env(safe-area-inset-right));
 }
-.shell-main > .card { padding-top: 0; }
 
 /* ---------- sidebar ---------- */
 .sidebar {

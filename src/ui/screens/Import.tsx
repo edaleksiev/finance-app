@@ -6,6 +6,10 @@ import { t } from '../../i18n';
 import { parseInt10 } from '../components/forms';
 import { go } from '../router';
 import { spaceName, useCtx, userSpaceIds, type ScreenCtx } from '../ctx';
+import { Icon } from '../icons';
+import { Button } from '../kit/Button';
+import { Card } from '../kit/Card';
+import { Table } from '../kit/Table';
 
 interface RuleDraft { amount: string; tolerance: string; fromPeriod: string; toPeriod: string; action: AmountRule['action']; categoryId: ID; counterpartSpaceId: ID; debtId: ID }
 interface SumRow { row: string; as: 'income' | 'transferIn' | 'transferOut' | 'expense'; counterpartSpaceId: ID; categoryId: ID; label: string; enteredBy: ID }
@@ -165,124 +169,154 @@ export function Import(p: ScreenCtx) {
   const spaceOpts = [{ id: '', name: t('import.noCounterpart') }, ...names.filter((x) => x.id !== tgt)];
 
   return (
-    <div class="card">
-      <p><button type="button" class="link" onClick={() => (history.length > 1 ? history.back() : go('/settings'))}>{t('settings.back')}</button></p>
-      <h2 class="page-title">{t('import.title')}</h2>
-      <p class="note">{t('import.intro')}</p>
-
-      <section class="section">
-        <h2>{t('import.file')}</h2>
-        <div class="field">
-          <label>
-            <span>{t('import.pickFile')}</span>
-            <input type="file" accept=".xlsx" onChange={(e) => void pickFile(e.currentTarget.files?.[0])} />
-          </label>
+    <div class="dash mg mg-import">
+      <div class="dash-head">
+        <div>
+          <h2 class="dash-title">{t('import.title')}</h2>
+          <p class="dash-period">{t('import.intro')}</p>
         </div>
-        {fileErr ? <p class="err" role="alert">{t('import.fileFailed')}</p> : null}
-      </section>
+        <div class="dash-head-actions">
+          <Button variant="outline" onClick={() => (history.length > 1 ? history.back() : go('/settings'))}>
+            <Icon name="chevronLeft" />
+            {t('settings.back')}
+          </Button>
+        </div>
+      </div>
+
+      <div class="dash-row mg-split even">
+        <Card title={t('import.file')} subtitle={wb ? t('import.sheets', { n: wb.sheets.length }) : undefined}>
+          <div class="field mg-file">
+            <label>
+              <span>{t('import.pickFile')}</span>
+              <input type="file" accept=".xlsx" onChange={(e) => void pickFile(e.currentTarget.files?.[0])} />
+            </label>
+          </div>
+          {fileErr ? <p class="error" role="alert">{t('import.fileFailed')}</p> : null}
+        </Card>
+
+        {wb && sh ? (
+          <Card title={t('import.mapping')}>
+            <div class="mg-fields">
+              {sel(t('import.sheet'), sh.name, wb.sheets.map((s) => ({ id: s.name, name: s.name })), (v) => selectSheet(wb, v))}
+              {sel(t('import.target'), tgt, names, pickTarget)}
+              {num(t('import.headerRow'), headerRow, setHeaderRow)}
+              {num(t('import.firstCol'), firstCol, setFirstCol)}
+              {num(t('import.lastCol'), lastCol, setLastCol)}
+              {sel(t('import.headerMeans'), means, [{ id: 'periodEnd', name: t('import.means.end') }, { id: 'periodStart', name: t('import.means.start') }], setMeans)}
+              {num(t('import.startDay'), startDay, setStartDay)}
+              {num(t('import.blockFrom'), blockFrom, setBlockFrom)}
+              {num(t('import.blockTo'), blockTo, setBlockTo)}
+            </div>
+            {!mapping ? <p class="note">{t('import.mappingInvalid')}</p> : null}
+            {mapping && plan.length === 0 ? <p class="note">{t('import.noPeriods')}</p> : null}
+          </Card>
+        ) : null}
+      </div>
 
       {wb && sh ? (
         <>
-          <section class="section">
-            <h2>{t('import.mapping')}</h2>
-            {sel(t('import.sheet'), sh.name, wb.sheets.map((s) => ({ id: s.name, name: s.name })), (v) => selectSheet(wb, v))}
-            {sel(t('import.target'), tgt, names, pickTarget)}
-            {num(t('import.headerRow'), headerRow, setHeaderRow)}
-            {num(t('import.firstCol'), firstCol, setFirstCol)}
-            {num(t('import.lastCol'), lastCol, setLastCol)}
-            {sel(t('import.headerMeans'), means, [{ id: 'periodEnd', name: t('import.means.end') }, { id: 'periodStart', name: t('import.means.start') }], setMeans)}
-            {num(t('import.startDay'), startDay, setStartDay)}
-            {num(t('import.blockFrom'), blockFrom, setBlockFrom)}
-            {num(t('import.blockTo'), blockTo, setBlockTo)}
-            {!mapping ? <p class="note">{t('import.mappingInvalid')}</p> : null}
-            {mapping && plan.length === 0 ? <p class="note">{t('import.noPeriods')}</p> : null}
-          </section>
-
-          <section class="section">
-            <h2>{t('import.summaryRows')}</h2>
-            <p class="note">{t('import.summaryHelp')}</p>
-            {sumRows.map((r, i) => (
-              <fieldset key={i} class="field">
-                {num(t('import.rowNo'), r.row, (v) => updRow(i, { row: v }))}
-                <div class="field"><label><span>{t('import.rowLabel')}</span><input type="text" value={r.label} onInput={(e) => updRow(i, { label: e.currentTarget.value })} /></label></div>
-                {sel(t('import.rowAs'), r.as, AS.map((a) => ({ id: a, name: t(AS_KEY[a]) })), (v) => updRow(i, { as: v }))}
-                {r.as === 'transferIn' || r.as === 'transferOut' ? sel(t('import.counterpart'), r.counterpartSpaceId, spaceOpts, (v) => updRow(i, { counterpartSpaceId: v })) : null}
-                {(r.as === 'transferIn' || r.as === 'transferOut') && curMismatch(r.counterpartSpaceId) ? <p class="note" role="alert">{t('import.currencyMismatch')}</p> : null}
-                {r.as === 'income' || r.as === 'expense' ? sel(t('add.category'), r.categoryId, catOpts, (v) => updRow(i, { categoryId: v })) : null}
-                {sel(t('import.member'), r.enteredBy, [{ id: '', name: t('import.me') }, ...members.map((m) => ({ id: m.userId, name: m.displayName }))], (v) => updRow(i, { enteredBy: v }))}
-                <button type="button" class="secondary" onClick={() => setSumRows((rs) => rs.filter((_, k) => k !== i))}>{t('common.delete')}</button>
-              </fieldset>
-            ))}
-            <button type="button" class="secondary" onClick={() => setSumRows((rs) => [...rs, { row: '', as: 'income', counterpartSpaceId: '', categoryId: '', label: '', enteredBy: '' }])}>{t('import.addSummaryRow')}</button>
-          </section>
-
-          <section class="section">
-            <h2>{t('import.rules')}</h2>
-            <p class="note">{t('import.rulesHelp')}</p>
-            {suggestions.length > 0 ? (
-              <div>
-                <p class="lbl">{t('import.frequent')}</p>
-                {suggestions.map((s) => (
-                  <button key={s.amount} type="button" class="secondary" onClick={() => setRules((rs) => [...rs, newRule(plainMinor(s.amount))])}>
-                    {t('import.suggestion', { amount: fmt(s.amount), n: s.periods })}
-                  </button>
-                ))}
+          <div class="dash-row mg-split even">
+            <Card title={t('import.summaryRows')} subtitle={t('import.summaryHelp')}>
+              {sumRows.map((r, i) => (
+                <fieldset key={i} class="mg-subcard">
+                  <div class="mg-fields">
+                    {num(t('import.rowNo'), r.row, (v) => updRow(i, { row: v }))}
+                    <div class="field"><label><span>{t('import.rowLabel')}</span><input type="text" value={r.label} onInput={(e) => updRow(i, { label: e.currentTarget.value })} /></label></div>
+                    {sel(t('import.rowAs'), r.as, AS.map((a) => ({ id: a, name: t(AS_KEY[a]) })), (v) => updRow(i, { as: v }))}
+                    {r.as === 'transferIn' || r.as === 'transferOut' ? sel(t('import.counterpart'), r.counterpartSpaceId, spaceOpts, (v) => updRow(i, { counterpartSpaceId: v })) : null}
+                    {r.as === 'income' || r.as === 'expense' ? sel(t('add.category'), r.categoryId, catOpts, (v) => updRow(i, { categoryId: v })) : null}
+                    {sel(t('import.member'), r.enteredBy, [{ id: '', name: t('import.me') }, ...members.map((m) => ({ id: m.userId, name: m.displayName }))], (v) => updRow(i, { enteredBy: v }))}
+                  </div>
+                  {(r.as === 'transferIn' || r.as === 'transferOut') && curMismatch(r.counterpartSpaceId) ? <p class="note" role="alert">{t('import.currencyMismatch')}</p> : null}
+                  <div class="mg-actions">
+                    <Button variant="ghost" class="sm mg-del" onClick={() => setSumRows((rs) => rs.filter((_, k) => k !== i))}>{t('common.delete')}</Button>
+                  </div>
+                </fieldset>
+              ))}
+              <div class="mg-actions">
+                <Button variant="outline" onClick={() => setSumRows((rs) => [...rs, { row: '', as: 'income', counterpartSpaceId: '', categoryId: '', label: '', enteredBy: '' }])}>
+                  <Icon name="plus" />
+                  {t('import.addSummaryRow')}
+                </Button>
               </div>
-            ) : null}
-            {rules.map((r, i) => (
-              <fieldset key={i} class="field" aria-label={t('import.rule', { n: i + 1 })}>
-                <legend>{t('import.rule', { n: i + 1 })}</legend>
-                <div class="field"><label><span>{t('import.ruleAmount')}</span><input type="text" inputMode="decimal" value={r.amount} onInput={(e) => upd(i, { amount: e.currentTarget.value })} /></label></div>
-                <div class="field"><label><span>{t('import.ruleTolerance')}</span><input type="text" inputMode="decimal" value={r.tolerance} onInput={(e) => upd(i, { tolerance: e.currentTarget.value })} /></label></div>
-                <div class="field"><label><span>{t('import.ruleFrom')}</span><input type="text" placeholder="YYYY-MM" value={r.fromPeriod} onInput={(e) => upd(i, { fromPeriod: e.currentTarget.value })} /></label></div>
-                <div class="field"><label><span>{t('import.ruleTo')}</span><input type="text" placeholder="YYYY-MM" value={r.toPeriod} onInput={(e) => upd(i, { toPeriod: e.currentTarget.value })} /></label></div>
-                {sel(t('import.ruleAction'), r.action, ACTIONS.map((a) => ({ id: a, name: t(ACTION_KEY[a]) })), (v) => upd(i, { action: v }))}
-                {r.action === 'category' || r.action === 'debtPayment' ? sel(t('add.category'), r.categoryId, catOpts, (v) => upd(i, { categoryId: v })) : null}
-                {r.action === 'transferOut' || r.action === 'transferIn' ? sel(t('import.counterpart'), r.counterpartSpaceId, spaceOpts, (v) => upd(i, { counterpartSpaceId: v })) : null}
-                {(r.action === 'transferOut' || r.action === 'transferIn') && curMismatch(r.counterpartSpaceId) ? <p class="note" role="alert">{t('import.currencyMismatch')}</p> : null}
-                {r.action === 'debtPayment' ? sel(t('add.debt.choose'), r.debtId, [{ id: '', name: '-' }, ...debts.map((d) => ({ id: d.id, name: d.name }))], (v) => upd(i, { debtId: v })) : null}
-                {valid[i] === null ? <p class="err" role="alert">{t('import.ruleInvalid')}</p> : null}
-                {r.action === 'debtPayment' && !r.debtId ? <p class="note">{t('import.ruleNeedsDebt')}</p> : null}
-                <button type="button" class="secondary" onClick={() => setRules((rs) => rs.filter((_, k) => k !== i))}>{t('common.delete')}</button>
-              </fieldset>
-            ))}
-            <button type="button" class="secondary" onClick={() => setRules((rs) => [...rs, newRule()])}>{t('import.addRule')}</button>
-          </section>
+            </Card>
+
+            <Card title={t('import.rules')} subtitle={t('import.rulesHelp')}>
+              {suggestions.length > 0 ? (
+                <div class="mg-suggest">
+                  <p class="lbl">{t('import.frequent')}</p>
+                  <div class="mg-chips">
+                    {suggestions.map((s) => (
+                      <Button key={s.amount} variant="outline" class="sm" onClick={() => setRules((rs) => [...rs, newRule(plainMinor(s.amount))])}>
+                        {t('import.suggestion', { amount: fmt(s.amount), n: s.periods })}
+                      </Button>
+                    ))}
+                  </div>
+                </div>
+              ) : null}
+              {rules.map((r, i) => (
+                <fieldset key={i} class="mg-subcard" aria-label={t('import.rule', { n: i + 1 })}>
+                  <legend>{t('import.rule', { n: i + 1 })}</legend>
+                  <div class="mg-fields">
+                    <div class="field"><label><span>{t('import.ruleAmount')}</span><input type="text" inputMode="decimal" value={r.amount} onInput={(e) => upd(i, { amount: e.currentTarget.value })} /></label></div>
+                    <div class="field"><label><span>{t('import.ruleTolerance')}</span><input type="text" inputMode="decimal" value={r.tolerance} onInput={(e) => upd(i, { tolerance: e.currentTarget.value })} /></label></div>
+                    <div class="field"><label><span>{t('import.ruleFrom')}</span><input type="text" placeholder="YYYY-MM" value={r.fromPeriod} onInput={(e) => upd(i, { fromPeriod: e.currentTarget.value })} /></label></div>
+                    <div class="field"><label><span>{t('import.ruleTo')}</span><input type="text" placeholder="YYYY-MM" value={r.toPeriod} onInput={(e) => upd(i, { toPeriod: e.currentTarget.value })} /></label></div>
+                    {sel(t('import.ruleAction'), r.action, ACTIONS.map((a) => ({ id: a, name: t(ACTION_KEY[a]) })), (v) => upd(i, { action: v }))}
+                    {r.action === 'category' || r.action === 'debtPayment' ? sel(t('add.category'), r.categoryId, catOpts, (v) => upd(i, { categoryId: v })) : null}
+                    {r.action === 'transferOut' || r.action === 'transferIn' ? sel(t('import.counterpart'), r.counterpartSpaceId, spaceOpts, (v) => upd(i, { counterpartSpaceId: v })) : null}
+                    {r.action === 'debtPayment' ? sel(t('add.debt.choose'), r.debtId, [{ id: '', name: '-' }, ...debts.map((d) => ({ id: d.id, name: d.name }))], (v) => upd(i, { debtId: v })) : null}
+                  </div>
+                  {(r.action === 'transferOut' || r.action === 'transferIn') && curMismatch(r.counterpartSpaceId) ? <p class="note" role="alert">{t('import.currencyMismatch')}</p> : null}
+                  {valid[i] === null ? <p class="error" role="alert">{t('import.ruleInvalid')}</p> : null}
+                  {r.action === 'debtPayment' && !r.debtId ? <p class="note">{t('import.ruleNeedsDebt')}</p> : null}
+                  <div class="mg-actions">
+                    <Button variant="ghost" class="sm mg-del" onClick={() => setRules((rs) => rs.filter((_, k) => k !== i))}>{t('common.delete')}</Button>
+                  </div>
+                </fieldset>
+              ))}
+              <div class="mg-actions">
+                <Button variant="outline" onClick={() => setRules((rs) => [...rs, newRule()])}>
+                  <Icon name="plus" />
+                  {t('import.addRule')}
+                </Button>
+              </div>
+            </Card>
+          </div>
 
           {plan.length > 0 ? (
-            <section class="section">
-              <h2>{t('import.preview')}</h2>
-              <div class="tablewrap">
-                <table class="histtable">
-                  <thead>
-                    <tr>
-                      <th>{t('import.col.period')}</th><th>{t('import.col.count')}</th><th>{t('import.col.total')}</th>
-                      <th>{t('import.col.skipped')}</th><th>{t('import.col.sheet')}</th><th>{t('import.col.summary')}</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {plan.map((x) => (
-                      <tr key={x.periodKey}>
-                        <td>{x.periodKey}</td>
-                        <td>{x.items.filter((i) => i.kind !== 'skip' && i.primary).length}</td>
-                        <td>{fmt(x.total)}</td>
-                        <td>{fmt(x.skipped)}</td>
-                        <td>{fmt(x.sheetTotal)}{x.total + x.skipped !== x.sheetTotal ? ' !' : ''}</td>
-                        <td>{fmt(x.summaryTotal)}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+            <Card title={t('import.preview')} subtitle={t('import.currencyNote', { cur })} class="mg-table">
+              <Table
+                class="mg-import-table"
+                empty=""
+                columns={[
+                  { key: 'period', header: t('import.col.period') },
+                  { key: 'count', header: t('import.col.count'), align: 'right' },
+                  { key: 'total', header: t('import.col.total'), align: 'right' },
+                  { key: 'skipped', header: t('import.col.skipped'), align: 'right' },
+                  { key: 'sheet', header: t('import.col.sheet'), align: 'right' },
+                  { key: 'summary', header: t('import.col.summary'), align: 'right' },
+                ]}
+                rowProps={(i) => ({ key: plan[i].periodKey })}
+                rows={plan.map((x) => ({
+                  period: x.periodKey,
+                  count: x.items.filter((i) => i.kind !== 'skip' && i.primary).length,
+                  total: fmt(x.total),
+                  skipped: fmt(x.skipped),
+                  sheet: `${fmt(x.sheetTotal)}${x.total + x.skipped !== x.sheetTotal ? ' !' : ''}`,
+                  summary: fmt(x.summaryTotal),
+                }))}
+              />
               {ignoredTotal > 0 ? <p class="note">{t('import.ignored', { n: ignoredTotal })}</p> : null}
-              <p class="note">{t('import.currencyNote', { cur })}</p>
-              <button type="button" disabled={busy || recordable === 0} onClick={() => void commit()}>
-                {busy ? t('common.working') : t('import.commit', { n: recordable })}
-              </button>
+              <div class="mg-actions">
+                <Button disabled={busy || recordable === 0} onClick={() => void commit()}>
+                  {busy ? t('common.working') : t('import.commit', { n: recordable })}
+                </Button>
+              </div>
               {progress && busy ? <p role="status">{t('import.progress', { done: progress.done, total: progress.total })}</p> : null}
               {result && !result.failed ? <p class="ok" role="status">{t('import.done', { recorded: result.recorded, existing: result.existing })}</p> : null}
-              {result?.failed ? <p class="err" role="alert">{t('import.partial', { recorded: result.recorded, total: result.total })}</p> : null}
-            </section>
+              {result?.failed ? <p class="error" role="alert">{t('import.partial', { recorded: result.recorded, total: result.total })}</p> : null}
+            </Card>
           ) : null}
         </>
       ) : null}

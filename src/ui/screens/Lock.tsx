@@ -8,6 +8,7 @@ import { clearPin, enablePin, hasPin, PinError, unlockWithPin, validPin } from '
 import { getRemoteFactory } from '../remoteFactory';
 import { go } from '../router';
 import { useApp, vaultDeviceId } from '../store';
+import { Icon } from '../icons';
 
 export function Lock() {
   const app = useApp();
@@ -23,17 +24,23 @@ export function ModeChoice() {
   const app = useApp();
   return (
     <Card title={t('lock.modeQuestion')}>
-      <div class="stack">
-        <button type="button" onClick={() => app.chooseMode('trusted')}>
-          {t('lock.modeOwn')}
+      <div class="auth-options">
+        <button type="button" class="auth-option" onClick={() => app.chooseMode('trusted')}>
+          <span class="auth-option-icon" aria-hidden="true"><Icon name="lock" /></span>
+          <span class="auth-option-text">
+            <strong>{t('lock.modeOwn')}</strong>
+            <small>{t('lock.modeOwnHint')}</small>
+          </span>
         </button>
-        <small>{t('lock.modeOwnHint')}</small>
-        <button type="button" class="secondary" onClick={() => app.chooseMode('ephemeral')}>
-          {t('lock.modeShared')}
+        <button type="button" class="auth-option" onClick={() => app.chooseMode('ephemeral')}>
+          <span class="auth-option-icon" aria-hidden="true"><Icon name="people" /></span>
+          <span class="auth-option-text">
+            <strong>{t('lock.modeShared')}</strong>
+            <small>{t('lock.noTraceNote')}</small>
+          </span>
         </button>
-        <p class="note">{t('lock.noTraceNote')}</p>
       </div>
-      <div class="row">
+      <div class="auth-foot">
         <LangSwitch lang={app.settings.lang} onChange={app.changeLang} />
       </div>
     </Card>
@@ -253,7 +260,7 @@ function LockMain({ onRecovery }: { onRecovery: () => void }) {
       )}
       {tokenRejected && !showPin ? (
         <form
-          class="section"
+          class="auth-token"
           onSubmit={(e) => {
             e.preventDefault();
             void doNewToken();
@@ -267,14 +274,14 @@ function LockMain({ onRecovery }: { onRecovery: () => void }) {
           </button>
         </form>
       ) : null}
-      <div class="stack" style="margin-top:1rem">
+      <div class="auth-links">
         <button type="button" class="link" onClick={onRecovery}>{t('lock.useRecovery')}</button>
         <a href="#/setup">{t('lock.firstTime')}</a>
         <a href="#/join">{t('lock.haveInvite')}</a>
         {trusted ? <button type="button" class="link" onClick={() => void doForget()}>{t('lock.forget')}</button> : null}
         {info ? <p class="ok" role="status">{info}</p> : null}
       </div>
-      <div class="row">
+      <div class="auth-foot">
         <LangSwitch lang={app.settings.lang} onChange={app.changeLang} />
       </div>
     </Card>

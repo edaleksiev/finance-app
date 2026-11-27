@@ -85,7 +85,7 @@ export function Join() {
           <a href="#/lock">{t('common.back')}</a>
         </div>
       </form>
-      <div class="row">
+      <div class="auth-foot">
         <LangSwitch lang={app.settings.lang} onChange={app.changeLang} />
       </div>
     </Card>

@@ -8,6 +8,14 @@ import { CopyBox, ErrorLine, Field } from '../components/bits';
 import { parseInt10, useTask } from '../components/forms';
 import { userSpaceIds } from '../ctx';
 import { useApp } from '../store';
+import { useBreakpoint } from '../hooks';
+import { Icon } from '../icons';
+import { Badge } from '../kit/Badge';
+import { Button } from '../kit/Button';
+import { Card } from '../kit/Card';
+import { Empty } from '../kit/Empty';
+import { Modal } from '../kit/Modal';
+import { Sheet } from '../kit/Sheet';
 import type { MsgKey } from '../../i18n';
 
 const COMMON_CURRENCIES = ['EUR', 'TRY', 'USD', 'GBP'];
@@ -43,6 +51,7 @@ export function People() {
   const [members, setMembers] = useState<ID[]>([]);
   const [formErr, setFormErr] = useState<MsgKey | ''>('');
 
+  const bp = useBreakpoint();
   const inviteTask = useTask();
   const spaceTask = useTask();
 
@@ -114,118 +123,189 @@ export function People() {
     }
   }
 
-  if (invite) {
-    return (
-      <div class="card">
-        <h2 class="page-title">{t('people.inviteTitle', { name: invite.name })}</h2>
-        <h2>{t('people.inviteCode')}</h2>
-        <CopyBox text={invite.code} />
-        <h2>{t('people.inviteSecret')}</h2>
-        <CopyBox text={invite.secret} />
-        <p class="note">{t('people.inviteNote')}</p>
-        <button type="button" onClick={() => setInvite(null)}>{t('people.done')}</button>
-      </div>
-    );
-  }
+  const initials = (n: string) =>
+    n
+      .split(/\s+/)
+      .filter(Boolean)
+      .slice(0, 2)
+      .map((w) => w[0]!.toUpperCase())
+      .join('');
+  const Dialog = bp === 'phone' ? Sheet : Modal;
 
   return (
-    <div class="card">
-      <h2 class="page-title">{t('people.title')}</h2>
-      <p><a href="#/settings">{t('settings.back')}</a></p>
-
-      <section class="section">
-        <h2>{t('people.users')}</h2>
-        {users.length === 0 ? <p class="note">{t('people.noUsers')}</p> : null}
-        <ul class="list">
-          {users.map((u) => {
-            const names = (u.spaceIds ?? []).filter((id) => id !== adminSpaceId).map(spaceLabel);
-            return (
-              <li key={u.id} data-testid={`user-${u.id}`}>
-                <div class="spread">
-                  <span>
-                    {u.displayName} <small>({u.role === 'admin' ? t('people.admin') : t('people.member')})</small>
-                    {grants?.pending.includes(u.id) ? <span class="badge">{t('people.pending')}</span> : null}
-                    {grants?.mismatched.includes(u.id) ? <span class="badge">{t('people.mismatch')}</span> : null}
-                    <br />
-                    <small>{names.length > 0 ? names.join(', ') : t('people.noSpaces')}</small>
-                  </span>
-                  {u.role !== 'admin' && u.id !== session.userId ? (
-                    <button type="button" class="secondary" disabled={inviteTask.busy} onClick={() => void reset(u.id, u.displayName)}>
-                      {t('people.reset')}
-                    </button>
-                  ) : null}
-                </div>
-              </li>
-            );
-          })}
-        </ul>
-        <ErrorLine k={inviteTask.err} />
-      </section>
-
-      <section class="section">
-        <h2>{t('people.newUser')}</h2>
-        <form onSubmit={(e) => { e.preventDefault(); void newUser(); }}>
-          <Field label={t('setup.name')} value={userName} onInput={setUserName} />
-          <fieldset>
-            <legend>{t('people.spaces')}</legend>
-            {spaces.map((id) => (
-              <label class="check" key={id}>
-                <input type="checkbox" checked={userSpaces.includes(id)} onChange={() => setUserSpaces(toggle(userSpaces, id))} />
-                <span>{spaceLabel(id)}</span>
-              </label>
-            ))}
-          </fieldset>
-          <button type="submit" disabled={inviteTask.busy}>{inviteTask.busy ? t('common.working') : t('people.create')}</button>
-        </form>
-      </section>
-
-      <section class="section">
-        <h2>{t('people.newSpace')}</h2>
-        <form onSubmit={(e) => { e.preventDefault(); void newSpace(); }}>
-          <Field label={t('people.spaceName')} value={spaceName} onInput={setSpaceName} />
-          <div class="field">
-            <label>
-              <span>{t('people.kind')}</span>
-              <select value={kind} onChange={(e) => setKind(e.currentTarget.value as 'personal' | 'shared')}>
-                <option value="personal">{t('people.personal')}</option>
-                <option value="shared">{t('people.shared')}</option>
-              </select>
-            </label>
+    <>
+      {/* while the invite is shown, the page behind it is inert: only the dialog can be read or used */}
+      <div class="dash mg mg-people" aria-hidden={invite ? 'true' : undefined} inert={invite ? true : undefined}>
+        <div class="dash-head">
+          <div>
+            <h2 class="dash-title">{t('people.title')}</h2>
+            <p class="dash-period">{t('people.sub', { users: users.length, spaces: spaces.length })}</p>
           </div>
-          <fieldset>
-            <legend>{t('people.currencies')}</legend>
-            {[...COMMON_CURRENCIES, ...currencies.filter((c) => !COMMON_CURRENCIES.includes(c))].map((c) => (
-              <label class="check" key={c}>
-                <input type="checkbox" checked={currencies.includes(c)} onChange={() => setCurrencies(toggle(currencies, c))} />
-                <span>{c}</span>
-              </label>
-            ))}
-            <div class="row">
-              <Field label={t('people.otherCurrency')} value={extra} onInput={setExtra} />
-              <button type="button" class="secondary" onClick={addCurrency}>{t('people.addCurrency')}</button>
+          <div class="dash-head-actions">
+            <a class="k-btn outline" href="#/settings">{t('settings.back')}</a>
+          </div>
+        </div>
+
+        <div class="dash-row mg-split even">
+          <Card title={t('people.users')} subtitle={t('people.usersSub')}>
+            {users.length === 0 ? <Empty icon="people" text={t('people.noUsers')} /> : null}
+            <ul class="pp-grid">
+              {users.map((u) => {
+                const names = (u.spaceIds ?? []).filter((id) => id !== adminSpaceId).map(spaceLabel);
+                return (
+                  <li key={u.id} class="pp-item" data-testid={`user-${u.id}`}>
+                    <div class="pp-item-head">
+                      <span class="pp-avatar" aria-hidden="true">{initials(u.displayName)}</span>
+                      <span class="pp-item-title">
+                        <strong>{u.displayName}</strong>
+                        <span class="pp-badges">
+                          <Badge tone={u.role === 'admin' ? 'blue' : 'muted'}>{u.role === 'admin' ? t('people.admin') : t('people.member')}</Badge>
+                          {grants?.pending.includes(u.id) ? <Badge tone="gold">{t('people.pending')}</Badge> : null}
+                          {grants?.mismatched.includes(u.id) ? <Badge tone="coral">{t('people.mismatch')}</Badge> : null}
+                        </span>
+                      </span>
+                    </div>
+                    <p class="pp-meta">
+                      <Icon name="wallet" size={16} />
+                      <span>{names.length > 0 ? names.join(', ') : t('people.noSpaces')}</span>
+                    </p>
+                    {u.role !== 'admin' && u.id !== session.userId ? (
+                      <div class="pp-foot">
+                        <Button variant="outline" class="sm" disabled={inviteTask.busy} onClick={() => void reset(u.id, u.displayName)}>
+                          {t('people.reset')}
+                        </Button>
+                      </div>
+                    ) : null}
+                  </li>
+                );
+              })}
+            </ul>
+            <ErrorLine k={inviteTask.err} />
+          </Card>
+
+          <Card title={t('people.spacesTitle')} subtitle={t('people.spacesSub')}>
+            <ul class="pp-grid">
+              {spaces.map((id) => {
+                const m = engine.state(id).meta;
+                return (
+                  <li key={id} class="pp-item" data-testid={`space-${id}`}>
+                    <div class="pp-item-head">
+                      <span class="mg-icon tone-blue" aria-hidden="true"><Icon name={m?.kind === 'shared' ? 'people' : 'wallet'} /></span>
+                      <span class="pp-item-title">
+                        <strong>{spaceLabel(id)}</strong>
+                        <span class="pp-badges">
+                          <Badge tone={m?.kind === 'shared' ? 'purple' : 'blue'}>{m?.kind === 'shared' ? t('people.shared') : t('people.personal')}</Badge>
+                          {(m?.currencies ?? []).map((c) => <Badge key={c} tone="muted">{c}</Badge>)}
+                        </span>
+                      </span>
+                    </div>
+                    <p class="pp-meta">
+                      <Icon name="calendar" size={16} />
+                      <span>{t('people.startDayLine', { n: m?.periodStartDay ?? 1 })}</span>
+                    </p>
+                    <p class="pp-meta">
+                      <Icon name="people" size={16} />
+                      <span>{(m?.members ?? []).map((x) => x.displayName).join(', ') || t('people.noMembers')}</span>
+                    </p>
+                  </li>
+                );
+              })}
+            </ul>
+          </Card>
+        </div>
+
+        <div class="dash-row mg-split even">
+          <Card title={t('people.newUser')} subtitle={t('people.newUserSub')} class="mg-form-card">
+            <form class="mg-form" onSubmit={(e) => { e.preventDefault(); void newUser(); }}>
+              <Field label={t('setup.name')} value={userName} onInput={setUserName} />
+              <fieldset class="mg-fieldset">
+                <legend>{t('people.spaces')}</legend>
+                <div class="mg-checks">
+                  {spaces.map((id) => (
+                    <label class="mg-check-chip" key={id}>
+                      <input type="checkbox" checked={userSpaces.includes(id)} onChange={() => setUserSpaces(toggle(userSpaces, id))} />
+                      <span>{spaceLabel(id)}</span>
+                    </label>
+                  ))}
+                </div>
+              </fieldset>
+              <div class="mg-actions">
+                <Button type="submit" disabled={inviteTask.busy}>{inviteTask.busy ? t('common.working') : t('people.create')}</Button>
+              </div>
+            </form>
+          </Card>
+
+          <Card title={t('people.newSpace')} subtitle={t('people.newSpaceSub')} class="mg-form-card">
+            <form class="mg-form" onSubmit={(e) => { e.preventDefault(); void newSpace(); }}>
+              <div class="mg-pair">
+                <Field label={t('people.spaceName')} value={spaceName} onInput={setSpaceName} />
+                <div class="field">
+                  <label>
+                    <span>{t('people.kind')}</span>
+                    <select value={kind} onChange={(e) => setKind(e.currentTarget.value as 'personal' | 'shared')}>
+                      <option value="personal">{t('people.personal')}</option>
+                      <option value="shared">{t('people.shared')}</option>
+                    </select>
+                  </label>
+                </div>
+              </div>
+              <fieldset class="mg-fieldset">
+                <legend>{t('people.currencies')}</legend>
+                <div class="mg-checks">
+                  {[...COMMON_CURRENCIES, ...currencies.filter((c) => !COMMON_CURRENCIES.includes(c))].map((c) => (
+                    <label class="mg-check-chip" key={c}>
+                      <input type="checkbox" checked={currencies.includes(c)} onChange={() => setCurrencies(toggle(currencies, c))} />
+                      <span>{c}</span>
+                    </label>
+                  ))}
+                </div>
+                <div class="mg-inline">
+                  <Field label={t('people.otherCurrency')} value={extra} onInput={setExtra} />
+                  <Button variant="outline" onClick={addCurrency}>{t('people.addCurrency')}</Button>
+                </div>
+              </fieldset>
+              <Field label={t('setup.startDay')} inputMode="numeric" value={startDay} onInput={setStartDay} />
+              <fieldset class="mg-fieldset">
+                <legend>{t('people.members')}</legend>
+                <div class="mg-checks">
+                  {users.map((u) => (
+                    <label class="mg-check-chip" key={u.id}>
+                      <input type="checkbox" checked={members.includes(u.id)} onChange={() => setMembers(toggle(members, u.id))} />
+                      <span>{u.displayName}</span>
+                    </label>
+                  ))}
+                </div>
+              </fieldset>
+              <ErrorLine k={formErr || spaceTask.err} />
+              <div class="mg-actions">
+                <Button type="submit" disabled={spaceTask.busy}>{spaceTask.busy ? t('common.working') : t('people.create')}</Button>
+              </div>
+            </form>
+            {created ? (
+              <div role="status" class="mg-status">
+                <p class="ok">{t('people.spaceCreated')}</p>
+                {created.pending.length > 0 ? <p class="note">{t('people.pendingNote', { names: created.pending.join(', ') })}</p> : null}
+                {created.mismatched.length > 0 ? <p class="error" role="alert">{t('people.mismatchNote', { names: created.mismatched.join(', ') })}</p> : null}
+              </div>
+            ) : null}
+          </Card>
+        </div>
+      </div>
+
+      <Dialog open={!!invite} title={invite ? t('people.inviteTitle', { name: invite.name }) : ''} onClose={() => setInvite(null)} class="pp-invite">
+        {invite ? (
+          <div class="pp-invite-body">
+            <h3>{t('people.inviteCode')}</h3>
+            <CopyBox text={invite.code} />
+            <h3>{t('people.inviteSecret')}</h3>
+            <CopyBox text={invite.secret} />
+            <p class="note">{t('people.inviteNote')}</p>
+            <div class="mg-actions">
+              <Button onClick={() => setInvite(null)}>{t('people.done')}</Button>
             </div>
-          </fieldset>
-          <Field label={t('setup.startDay')} inputMode="numeric" value={startDay} onInput={setStartDay} />
-          <fieldset>
-            <legend>{t('people.members')}</legend>
-            {users.map((u) => (
-              <label class="check" key={u.id}>
-                <input type="checkbox" checked={members.includes(u.id)} onChange={() => setMembers(toggle(members, u.id))} />
-                <span>{u.displayName}</span>
-              </label>
-            ))}
-          </fieldset>
-          <ErrorLine k={formErr || spaceTask.err} />
-          <button type="submit" disabled={spaceTask.busy}>{spaceTask.busy ? t('common.working') : t('people.create')}</button>
-        </form>
-        {created ? (
-          <div role="status">
-            <p class="ok">{t('people.spaceCreated')}</p>
-            {created.pending.length > 0 ? <p class="note">{t('people.pendingNote', { names: created.pending.join(', ') })}</p> : null}
-            {created.mismatched.length > 0 ? <p class="error" role="alert">{t('people.mismatchNote', { names: created.mismatched.join(', ') })}</p> : null}
           </div>
         ) : null}
-      </section>
-    </div>
+      </Dialog>
+    </>
   );
 }

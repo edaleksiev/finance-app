@@ -1,3 +1,4 @@
+import type { ComponentChildren } from 'preact';
 import { useEffect, useState } from 'preact/hooks';
 import { formatAmount, type NumberFormat } from '../../core/money';
 import { periodOf, shiftPeriod, todayISO, type Period } from '../../core/period';
@@ -18,6 +19,11 @@ import { go } from '../router';
 import { useApp, vaultDeviceId } from '../store';
 import { userSpaceIds } from '../ctx';
 import { daysUntil, parseExpiry, TOKEN_WARN_DAYS } from '../tokenExpiry';
+import { getTheme, setTheme, type Theme } from '../theme';
+import { Icon } from '../icons';
+import { Button } from '../kit/Button';
+import { Card } from '../kit/Card';
+import { Segmented } from '../kit/Segmented';
 
 
 /** Periods from the first dated item to the current period (at least the current one). */
@@ -64,6 +70,7 @@ export function Settings() {
   const [modeFailed, setModeFailed] = useState<string[] | null>(null);
   const [spaceId, setSpaceId] = useState<ID>('');
   const [done, setDone] = useState<'' | 'readable' | 'encrypted' | 'excel'>('');
+  const [theme, setThemeState] = useState<Theme>(getTheme);
 
   const pwTask = useTask();
   const tokenTask = useTask();
@@ -105,10 +112,13 @@ export function Settings() {
   // a failed wipe leaves nothing else to do here: report it and let the user lock
   if (wipeFailed) {
     return (
-      <div class="card">
-        <h2 class="page-title">{t('settings.wipe')}</h2>
-        <p class="error" role="alert">{t('settings.wipeFailed', { steps: wipeFailed.join(', ') })}</p>
-        <button type="button" onClick={() => app.lock()}>{t('settings.wipeLockNow')}</button>
+      <div class="dash mg mg-settings">
+        <Card title={t('settings.wipe')} class="mg-narrow">
+          <p class="error" role="alert">{t('settings.wipeFailed', { steps: wipeFailed.join(', ') })}</p>
+          <div class="mg-actions">
+            <Button onClick={() => app.lock()}>{t('settings.wipeLockNow')}</Button>
+          </div>
+        </Card>
       </div>
     );
   }
@@ -262,192 +272,260 @@ export function Settings() {
     });
   }
 
+  const chooseTheme = (v: Theme) => {
+    setThemeState(v);
+    void setTheme(v);
+  };
+  const confirmBox = (label: string, text: string, yes: ComponentChildren, onCancel: () => void, extra?: ComponentChildren) => (
+    <div class="mg-confirm-box" role="alertdialog" aria-label={label}>
+      <p>{text}</p>
+      {extra}
+      <div class="mg-actions">
+        {yes}
+        <Button variant="outline" onClick={onCancel}>{t('common.cancel')}</Button>
+      </div>
+    </div>
+  );
+
   return (
-    <div class="card">
-      <h2 class="page-title">{t('settings.title')}</h2>
-      <p><button type="button" class="link" onClick={() => history.length > 1 ? history.back() : go('/')}>{t('settings.back')}</button></p>
+    <div class="dash mg mg-settings">
+      <div class="dash-head">
+        <div>
+          <h2 class="dash-title">{t('settings.title')}</h2>
+          <p class="dash-period">{trusted ? t('settings.subTrusted') : t('settings.subEphemeral')}</p>
+        </div>
+        <div class="dash-head-actions">
+          <Button variant="outline" onClick={() => (history.length > 1 ? history.back() : go('/'))}>
+            <Icon name="chevronLeft" />
+            {t('settings.back')}
+          </Button>
+        </div>
+      </div>
 
       {days !== null && days <= TOKEN_WARN_DAYS ? (
-        <p class="error" role="alert">
+        <p class="error mg-banner" role="alert">
           {days <= 0 ? t('settings.tokenExpired') : t('settings.tokenExpires', { n: days, date: new Date(expiry!).toISOString().slice(0, 10) })}
         </p>
       ) : null}
       {unsynced ? (
-        <div class="note" role="alertdialog" aria-label={t('settings.unsynced', { n: unsynced.n })}>
+        <div class="mg-confirm-box" role="alertdialog" aria-label={t('settings.unsynced', { n: unsynced.n })}>
           <p>{t('settings.unsynced', { n: unsynced.n })}</p>
-          <div class="row">
-            <button type="button" onClick={() => void guarded(unsynced.run)}>{t('settings.tryAgain')}</button>
-            <button type="button" class="secondary" onClick={() => { const r = unsynced.run; setUnsynced(null); void r(); }}>{t('settings.discard')}</button>
+          <div class="mg-actions">
+            <Button onClick={() => void guarded(unsynced.run)}>{t('settings.tryAgain')}</Button>
+            <Button variant="outline" onClick={() => { const r = unsynced.run; setUnsynced(null); void r(); }}>{t('settings.discard')}</Button>
           </div>
         </div>
       ) : null}
       <BackupReminder />
 
-      <section class="section">
-        <h2>{t('settings.language')}</h2>
-        <LangSwitch lang={app.settings.lang} onChange={app.changeLang} />
-      </section>
-
-      <section class="section">
-        <h2>{t('settings.device')}</h2>
-        <p>{trusted ? t('settings.deviceTrusted') : t('settings.deviceEphemeral')}</p>
-        {modeFailed ? <p class="error" role="alert">{t('settings.wipeFailed', { steps: modeFailed.join(', ') })}</p> : null}
-        <ErrorLine k={modeTask.err} />
-        {trusted && confirm === 'ephemeral' ? (
-          <div class="note" role="alertdialog" aria-label={t('settings.toEphemeral')}>
-            <p>{t('settings.toEphemeralConfirm')}</p>
-            <div class="row">
-              <button type="button" disabled={modeTask.busy} onClick={() => void switchMode('ephemeral')}>{t('settings.toEphemeralYes')}</button>
-              <button type="button" class="secondary" onClick={() => setConfirm('')}>{t('common.cancel')}</button>
+      <div class="mg-cols">
+        <div class="mg-col">
+          <Card title={t('settings.general')} subtitle={t('settings.generalSub')}>
+            <div class="mg-sub">
+              <h3>{t('settings.language')}</h3>
+              <LangSwitch lang={app.settings.lang} onChange={app.changeLang} />
             </div>
-          </div>
-        ) : trusted ? (
-          <button type="button" class="secondary" onClick={() => setConfirm('ephemeral')}>{t('settings.toEphemeral')}</button>
-        ) : (
-          <button type="button" class="secondary" disabled={modeTask.busy} onClick={() => void switchMode('trusted')}>{t('settings.toTrusted')}</button>
-        )}
-      </section>
-
-      <section class="section">
-        <h2>{t('settings.numberFormat')}</h2>
-        <div class="field">
-          <label>
-            <span>{t('settings.decimal')}</span>
-            <select value={nf.decimal} onChange={(e) => setFormat({ decimal: e.currentTarget.value as NumberFormat['decimal'] })}>
-              {DECIMALS.map((d) => <option key={d} value={d}>{d}</option>)}
-            </select>
-          </label>
-        </div>
-        <div class="field">
-          <label>
-            <span>{t('settings.group')}</span>
-            <select value={nf.group} onChange={(e) => setFormat({ group: e.currentTarget.value as NumberFormat['group'] })}>
-              {GROUPS.map((g) => <option key={g} value={g}>{g === '' ? t('settings.groupNone') : g === ' ' ? t('settings.groupSpace') : g}</option>)}
-            </select>
-          </label>
-        </div>
-        <small>{t('settings.formatExample', { value: formatAmount(123456789, 'USD', nf) })}</small>
-      </section>
-
-      <section class="section">
-        <h2>{t('settings.changePw')}</h2>
-        <form onSubmit={(e) => { e.preventDefault(); void changePw(); }}>
-          <Field label={t('pw.new')} type="password" autoComplete="new-password" value={pw} onInput={setPw} hint={t('pw.hint')} />
-          <Field label={t('pw.confirm')} type="password" autoComplete="new-password" value={pw2} onInput={setPw2} />
-          <ErrorLine k={pwTask.err} />
-          <button type="submit" disabled={pwTask.busy}>{pwTask.busy ? t('common.working') : t('settings.changePwBtn')}</button>
-        </form>
-        {newCode ? (
-          <div>
-            <p class="ok" role="status">{t('settings.changePwDone')}</p>
-            <CopyBox text={newCode} />
-          </div>
-        ) : null}
-      </section>
-
-      <section class="section">
-        <h2>{t('settings.showCode')}</h2>
-        <button type="button" class="secondary" onClick={() => void showCode()}>
-          {shownCode !== null || codeMsg ? t('settings.codeHide') : t('settings.showCode')}
-        </button>
-        {shownCode !== null ? <CopyBox text={shownCode} /> : null}
-        {codeMsg ? <p class="note">{t(codeMsg)}</p> : null}
-      </section>
-
-      {trusted ? (
-        <section class="section">
-          <h2>{t('settings.pin')}</h2>
-          <p>{pinOn ? t('settings.pinIsOn') : t('settings.pinIsOff')}</p>
-          <ErrorLine k={pinTask.err} />
-          {pinMsg ? <p class="error" role="alert">{t(pinMsg)}</p> : null}
-          {pinOn ? (
-            <button type="button" class="secondary" disabled={pinTask.busy} onClick={() => void turnPinOff()}>{t('settings.pinTurnOff')}</button>
-          ) : !hasLogin ? (
-            <p class="note">{t('settings.pinNeedsCode')}</p>
-          ) : pinForm ? (
-            <form onSubmit={(e) => { e.preventDefault(); void turnPinOn(); }}>
-              <Field label={t('lock.pin')} type="password" inputMode="numeric" autoComplete="off" value={pin} onInput={setPin} hint={t('lock.pinOptional')} />
-              <Field label={t('lock.password')} type="password" autoComplete="current-password" value={pinPw} onInput={setPinPw} />
-              <div class="row">
-                <button type="submit" disabled={pinTask.busy}>{t('settings.pinTurnOn')}</button>
-                <button type="button" class="secondary" onClick={() => setPinForm(false)}>{t('common.cancel')}</button>
+            <div class="mg-sub">
+              <h3>{t('settings.numberFormat')}</h3>
+              <div class="mg-pair">
+                <div class="field">
+                  <label>
+                    <span>{t('settings.decimal')}</span>
+                    <select value={nf.decimal} onChange={(e) => setFormat({ decimal: e.currentTarget.value as NumberFormat['decimal'] })}>
+                      {DECIMALS.map((d) => <option key={d} value={d}>{d}</option>)}
+                    </select>
+                  </label>
+                </div>
+                <div class="field">
+                  <label>
+                    <span>{t('settings.group')}</span>
+                    <select value={nf.group} onChange={(e) => setFormat({ group: e.currentTarget.value as NumberFormat['group'] })}>
+                      {GROUPS.map((g) => <option key={g} value={g}>{g === '' ? t('settings.groupNone') : g === ' ' ? t('settings.groupSpace') : g}</option>)}
+                    </select>
+                  </label>
+                </div>
               </div>
-            </form>
-          ) : (
-            <button type="button" class="secondary" onClick={() => setPinForm(true)}>{t('settings.pinTurnOn')}</button>
-          )}
-        </section>
-      ) : null}
-
-      {admin ? (
-        <section class="section">
-          <h2>{t('settings.token')}</h2>
-          <form onSubmit={(e) => { e.preventDefault(); void updateTokenNow(); }}>
-            <Field label={t('settings.tokenNew')} type="password" autoComplete="off" value={token} onInput={setToken} />
-            <ErrorLine k={tokenTask.err} />
-            <button type="submit" disabled={tokenTask.busy}>{tokenTask.busy ? t('common.working') : t('settings.tokenSave')}</button>
-          </form>
-          {tokenCode ? (
-            <div>
-              <p class="ok" role="status">{t('settings.tokenDone')}</p>
-              <CopyBox text={tokenCode} />
+              <small class="mg-muted">{t('settings.formatExample', { value: formatAmount(123456789, 'USD', nf) })}</small>
             </div>
-          ) : null}
-        </section>
-      ) : null}
+          </Card>
 
-      <section class="section">
-        <h2>{t('settings.backups')}</h2>
-        <ErrorLine k={backupTask.err ? 'settings.backupFailed' : ''} />
-        {done ? <p class="ok" role="status">{t('settings.backupDone')}</p> : null}
-        <div class="stack">
-          <button type="button" disabled={backupTask.busy} onClick={() => askBackup('readable')}>{t('settings.backupReadable')}</button>
-          <button type="button" disabled={backupTask.busy} onClick={() => askBackup('encrypted')}>{t('settings.backupEncrypted')}</button>
-          {spaces.length > 1 ? (
-            <div class="field">
-              <label>
-                <span>{t('settings.backupSpace')}</span>
-                <select value={selected} onChange={(e) => setSpaceId(e.currentTarget.value)}>
-                  {spaces.map((id) => <option key={id} value={id}>{engine.state(id).meta?.name ?? id}</option>)}
-                </select>
-              </label>
+          <Card title={t('settings.appearance')} subtitle={t('settings.appearanceSub')}>
+            <Segmented
+              label={t('settings.theme')}
+              value={theme}
+              onChange={chooseTheme}
+              class="mg-theme"
+              options={[
+                { value: 'light', label: t('settings.themeLight') },
+                { value: 'dark', label: t('settings.themeDark') },
+              ]}
+            />
+          </Card>
+
+          <Card title={t('settings.device')} subtitle={trusted ? t('settings.deviceTrusted') : t('settings.deviceEphemeral')}>
+            {modeFailed ? <p class="error" role="alert">{t('settings.wipeFailed', { steps: modeFailed.join(', ') })}</p> : null}
+            <ErrorLine k={modeTask.err} />
+            {trusted && confirm === 'ephemeral' ? (
+              confirmBox(
+                t('settings.toEphemeral'),
+                t('settings.toEphemeralConfirm'),
+                <Button disabled={modeTask.busy} onClick={() => void switchMode('ephemeral')}>{t('settings.toEphemeralYes')}</Button>,
+                () => setConfirm(''),
+              )
+            ) : trusted ? (
+              <Button variant="outline" onClick={() => setConfirm('ephemeral')}>{t('settings.toEphemeral')}</Button>
+            ) : (
+              <Button variant="outline" disabled={modeTask.busy} onClick={() => void switchMode('trusted')}>{t('settings.toTrusted')}</Button>
+            )}
+            <div class="mg-sub">
+              <h3>{t('settings.wipe')}</h3>
+              {confirm === 'wipe' ? (
+                confirmBox(
+                  t('settings.wipe'),
+                  t('settings.wipeConfirm'),
+                  <Button class="danger" disabled={wipeTask.busy} onClick={() => void wipe()}>{t('settings.wipeYes')}</Button>,
+                  () => setConfirm(''),
+                  <ErrorLine k={wipeTask.err} />,
+                )
+              ) : (
+                <Button variant="outline" class="mg-danger-outline" onClick={() => setConfirm('wipe')}>{t('settings.wipe')}</Button>
+              )}
             </div>
+          </Card>
+
+          {admin ? (
+            <Card title={t('settings.manage')}>
+              <ul class="mg-links">
+                <li>
+                  <a href="#/people">
+                    <span class="mg-icon sm tone-blue" aria-hidden="true"><Icon name="people" size={18} /></span>
+                    <span>{t('settings.people')}</span>
+                    <Icon name="chevronRight" />
+                  </a>
+                </li>
+                <li>
+                  <a href="#/import">
+                    <span class="mg-icon sm tone-purple" aria-hidden="true"><Icon name="download" size={18} /></span>
+                    <span>{t('settings.import')}</span>
+                    <Icon name="chevronRight" />
+                  </a>
+                </li>
+              </ul>
+            </Card>
           ) : null}
-          <button type="button" disabled={backupTask.busy || !selected} onClick={() => askBackup('excel')}>{t('settings.backupExcel')}</button>
         </div>
-        {confirmDownload ? (
-          <div class="note" role="alertdialog" aria-label={t('settings.downloadWarnTitle')}>
-            <p>{t('settings.downloadWarn')}</p>
-            <div class="row">
-              <button type="button" disabled={backupTask.busy} onClick={() => void backup(confirmDownload)}>{t('settings.downloadAnyway')}</button>
-              <button type="button" class="secondary" onClick={() => setConfirmDownload(null)}>{t('common.cancel')}</button>
-            </div>
-          </div>
-        ) : null}
-      </section>
 
-      {admin ? (
-        <section class="section">
-          <p><a href="#/people">{t('settings.people')}</a></p>
-          <p><a href="#/import">{t('settings.import')}</a></p>
-        </section>
-      ) : null}
-
-      <section class="section">
-        <h2>{t('settings.wipe')}</h2>
-        {confirm === 'wipe' ? (
-          <div class="note" role="alertdialog" aria-label={t('settings.wipe')}>
-            <p>{t('settings.wipeConfirm')}</p>
-            <ErrorLine k={wipeTask.err} />
-            <div class="row">
-              <button type="button" disabled={wipeTask.busy} onClick={() => void wipe()}>{t('settings.wipeYes')}</button>
-              <button type="button" class="secondary" onClick={() => setConfirm('')}>{t('common.cancel')}</button>
+        <div class="mg-col">
+          <Card title={t('settings.security')} subtitle={t('settings.securitySub')}>
+            <div class="mg-sub first">
+              <h3>{t('settings.changePw')}</h3>
+              <form class="mg-form" onSubmit={(e) => { e.preventDefault(); void changePw(); }}>
+                <Field label={t('pw.new')} type="password" autoComplete="new-password" value={pw} onInput={setPw} hint={t('pw.hint')} />
+                <Field label={t('pw.confirm')} type="password" autoComplete="new-password" value={pw2} onInput={setPw2} />
+                <ErrorLine k={pwTask.err} />
+                <div class="mg-actions">
+                  <Button type="submit" disabled={pwTask.busy}>{pwTask.busy ? t('common.working') : t('settings.changePwBtn')}</Button>
+                </div>
+              </form>
+              {newCode ? (
+                <div class="mg-secret">
+                  <p class="ok" role="status">{t('settings.changePwDone')}</p>
+                  <CopyBox text={newCode} />
+                </div>
+              ) : null}
             </div>
-          </div>
-        ) : (
-          <button type="button" class="secondary" onClick={() => setConfirm('wipe')}>{t('settings.wipe')}</button>
-        )}
-      </section>
+
+            <div class="mg-sub">
+              <h3>{t('settings.loginCode')}</h3>
+              <Button variant="outline" onClick={() => void showCode()}>
+                {shownCode !== null || codeMsg ? t('settings.codeHide') : t('settings.showCode')}
+              </Button>
+              {shownCode !== null ? <div class="mg-secret"><CopyBox text={shownCode} /></div> : null}
+              {codeMsg ? <p class="note">{t(codeMsg)}</p> : null}
+            </div>
+
+            {trusted ? (
+              <div class="mg-sub">
+                <h3>{t('settings.pin')}</h3>
+                <p class="mg-muted">{pinOn ? t('settings.pinIsOn') : t('settings.pinIsOff')}</p>
+                <ErrorLine k={pinTask.err} />
+                {pinMsg ? <p class="error" role="alert">{t(pinMsg)}</p> : null}
+                {pinOn ? (
+                  <Button variant="outline" disabled={pinTask.busy} onClick={() => void turnPinOff()}>{t('settings.pinTurnOff')}</Button>
+                ) : !hasLogin ? (
+                  <p class="note">{t('settings.pinNeedsCode')}</p>
+                ) : pinForm ? (
+                  <form class="mg-form" onSubmit={(e) => { e.preventDefault(); void turnPinOn(); }}>
+                    <Field label={t('lock.pin')} type="password" inputMode="numeric" autoComplete="off" value={pin} onInput={setPin} hint={t('lock.pinOptional')} />
+                    <Field label={t('lock.password')} type="password" autoComplete="current-password" value={pinPw} onInput={setPinPw} />
+                    <div class="mg-actions">
+                      <Button type="submit" disabled={pinTask.busy}>{t('settings.pinTurnOn')}</Button>
+                      <Button variant="outline" onClick={() => setPinForm(false)}>{t('common.cancel')}</Button>
+                    </div>
+                  </form>
+                ) : (
+                  <Button variant="outline" onClick={() => setPinForm(true)}>{t('settings.pinTurnOn')}</Button>
+                )}
+              </div>
+            ) : null}
+          </Card>
+
+          <Card title={t('settings.backups')} subtitle={t('settings.backupsSub')}>
+            <ErrorLine k={backupTask.err ? 'settings.backupFailed' : ''} />
+            {done ? <p class="ok" role="status">{t('settings.backupDone')}</p> : null}
+            <div class="mg-backups">
+              <Button variant="outline" disabled={backupTask.busy} onClick={() => askBackup('readable')}>
+                <Icon name="download" />
+                {t('settings.backupReadable')}
+              </Button>
+              <Button variant="outline" disabled={backupTask.busy} onClick={() => askBackup('encrypted')}>
+                <Icon name="lock" />
+                {t('settings.backupEncrypted')}
+              </Button>
+              {spaces.length > 1 ? (
+                <div class="field">
+                  <label>
+                    <span>{t('settings.backupSpace')}</span>
+                    <select value={selected} onChange={(e) => setSpaceId(e.currentTarget.value)}>
+                      {spaces.map((id) => <option key={id} value={id}>{engine.state(id).meta?.name ?? id}</option>)}
+                    </select>
+                  </label>
+                </div>
+              ) : null}
+              <Button variant="outline" disabled={backupTask.busy || !selected} onClick={() => askBackup('excel')}>
+                <Icon name="reports" />
+                {t('settings.backupExcel')}
+              </Button>
+            </div>
+            {confirmDownload
+              ? confirmBox(
+                  t('settings.downloadWarnTitle'),
+                  t('settings.downloadWarn'),
+                  <Button disabled={backupTask.busy} onClick={() => void backup(confirmDownload)}>{t('settings.downloadAnyway')}</Button>,
+                  () => setConfirmDownload(null),
+                )
+              : null}
+          </Card>
+
+          {admin ? (
+            <Card title={t('settings.token')} subtitle={t('settings.tokenSub')}>
+              <form class="mg-form" onSubmit={(e) => { e.preventDefault(); void updateTokenNow(); }}>
+                <Field label={t('settings.tokenNew')} type="password" autoComplete="off" value={token} onInput={setToken} />
+                <ErrorLine k={tokenTask.err} />
+                <div class="mg-actions">
+                  <Button type="submit" disabled={tokenTask.busy}>{tokenTask.busy ? t('common.working') : t('settings.tokenSave')}</Button>
+                </div>
+              </form>
+              {tokenCode ? (
+                <div class="mg-secret">
+                  <p class="ok" role="status">{t('settings.tokenDone')}</p>
+                  <CopyBox text={tokenCode} />
+                </div>
+              ) : null}
+            </Card>
+          ) : null}
+        </div>
+      </div>
     </div>
   );
 }

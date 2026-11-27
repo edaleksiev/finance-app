@@ -12,6 +12,7 @@ import { MemoryRemote } from '../../src/storage/memoryRemote';
 import { PBKDF2_ITERATIONS } from '../../src/crypto/kdf';
 import { acceptInvite, createInvite, createVault, setKdfIterationsForTests, type Session } from '../../src/vault/vault';
 import { setLang } from '../../src/i18n';
+import { resetThemeForTests } from '../../src/ui/theme';
 
 const PW = 'correct horse battery';
 let remote: MemoryRemote;
@@ -55,14 +56,14 @@ async function member(): Promise<Session> {
 describe('people access', () => {
   it('admin sees People with the users list; a member is redirected away', async () => {
     await open(admin, '#/people');
-    expect(await screen.findByRole('heading', { name: 'People' })).toBeTruthy();
+    expect(await screen.findByRole('heading', { level: 2, name: 'Family & spaces' })).toBeTruthy();
     expect((await screen.findAllByText('User A')).length).toBeGreaterThan(0);
     cleanup();
     resetStoreForTests();
     const m = await member();
     await open(m, '#/people');
     await waitFor(() => expect(location.hash).not.toBe('#/people'));
-    expect(screen.queryByRole('heading', { name: 'People' })).toBeNull();
+    expect(screen.queryByRole('heading', { level: 2, name: 'Family & spaces' })).toBeNull();
     location.hash = '#/settings';
     expect(await screen.findByRole('heading', { level: 2, name: 'Settings' })).toBeTruthy();
     expect(screen.queryByText('People and spaces')).toBeNull();
@@ -70,7 +71,7 @@ describe('people access', () => {
 
   it('create user shows invite code and secret with the two-channel note', async () => {
     await open(admin, '#/people');
-    await screen.findByRole('heading', { name: 'People' });
+    await screen.findByRole('heading', { level: 2, name: 'Family & spaces' });
     const form = screen.getByRole('heading', { name: 'Create user' }).closest('section')!;
     fireEvent.input(within(form).getByLabelText('Display name'), { target: { value: 'User B' } });
     fireEvent.click(await within(form).findByLabelText('Space 1'));
@@ -88,7 +89,7 @@ describe('people access', () => {
   it('create space with a member who has not joined shows the pending note', async () => {
     const inv = await createInvite(admin, { displayName: 'User B' });
     await open(admin, '#/people');
-    await screen.findByRole('heading', { name: 'People' });
+    await screen.findByRole('heading', { level: 2, name: 'Family & spaces' });
     const form = screen.getByRole('heading', { name: 'Create space' }).closest('section')!;
     fireEvent.input(within(form).getByLabelText('Space name'), { target: { value: 'Space 2' } });
     fireEvent.click(within(form).getByLabelText('EUR'));
@@ -100,7 +101,7 @@ describe('people access', () => {
 
   it('a space created on People gets the default categories', async () => {
     await open(admin, '#/people');
-    await screen.findByRole('heading', { name: 'People' });
+    await screen.findByRole('heading', { level: 2, name: 'Family & spaces' });
     const before = new Set(admin.keyring.spaceIds());
     const form = screen.getByRole('heading', { name: 'Create space' }).closest('section')!;
     fireEvent.input(within(form).getByLabelText('Space name'), { target: { value: 'Space 2' } });
@@ -414,6 +415,20 @@ describe('settings', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Yes, wipe this device' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Discard and continue' }));
     await waitFor(() => expect(getState().session).toBeUndefined());
+  });
+
+  it('theme switch: Dark and Light toggle data-theme on the document', async () => {
+    resetThemeForTests();
+    document.documentElement.setAttribute('data-theme', 'light');
+    await open(admin, '#/settings');
+    const group = await screen.findByRole('radiogroup', { name: 'Theme' });
+    fireEvent.click(within(group).getByRole('radio', { name: 'Dark' }));
+    await waitFor(() => expect(document.documentElement.getAttribute('data-theme')).toBe('dark'));
+    expect(within(group).getByRole('radio', { name: 'Dark' }).getAttribute('aria-checked')).toBe('true');
+    fireEvent.click(within(group).getByRole('radio', { name: 'Light' }));
+    await waitFor(() => expect(document.documentElement.getAttribute('data-theme')).toBe('light'));
+    expect(within(group).getByRole('radio', { name: 'Light' }).getAttribute('aria-checked')).toBe('true');
+    resetThemeForTests();
   });
 
   it('PIN can only be turned on when a login code is remembered', async () => {

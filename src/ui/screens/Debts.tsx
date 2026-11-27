@@ -1,3 +1,4 @@
+import type { ComponentChildren } from 'preact';
 import { useRef, useState } from 'preact/hooks';
 import { newId } from '../../core/ids';
 import { formatAmount, parseAmount, type Currency } from '../../core/money';
@@ -10,6 +11,14 @@ import { AmountInput, CurrencySelect, plainAmount } from '../components/Amount';
 import { parseInt10, useSaver, validDate } from '../components/forms';
 import { Progress } from '../components/Progress';
 import { spaceName, useCtx, type ScreenCtx } from '../ctx';
+import { fmtDate } from '../format';
+import { Icon } from '../icons';
+import { Badge } from '../kit/Badge';
+import { Button } from '../kit/Button';
+import { Card } from '../kit/Card';
+import { Empty } from '../kit/Empty';
+import { StatCard } from '../kit/StatCard';
+import { Table } from '../kit/Table';
 
 const enc = encodeURIComponent;
 const LOAN_NAMES = ['Loans & Installments', 'Kredi & Taksit'];
@@ -113,84 +122,87 @@ function DebtList(p: { ctx: C; spaceId: ID; state: SpaceState; base: string }) {
   };
 
   const debts = Object.values(state.debt).sort((a, b) => Number(!!a.closed) - Number(!!b.closed) || a.name.localeCompare(b.name));
+  const field = (label: string, input: ComponentChildren) => (
+    <div class="field">
+      <label>
+        <span>{label}</span>
+        {input}
+      </label>
+    </div>
+  );
   return (
-    <div class="card">
-      <h2 class="page-title">{t('debt.title')}</h2>
-      <p><a href={p.base}>{t('common.backDash')}</a></p>
-      <p class="note">{spaceName(state, p.spaceId)}</p>
-      {debts.length === 0 ? <p class="note">{t('debt.none')}</p> : null}
-      <ul class="list">
-        {debts.map((d) => {
-          const pr = debtProgress(state, d.id, today);
-          return (
-            <li key={d.id} data-testid={`debt-${d.id}`}>
-              <a href={`${p.base}/debts?id=${enc(d.id)}`}>
-                <strong>{d.name}</strong> {d.closed ? <small>({t('debt.closedTag')})</small> : null}
-                {pr.overdueCount > 0 && !d.closed ? <span class="badge">{t('debt.overdue', { n: pr.overdueCount })}</span> : null}
-              </a>
-              <Progress label={d.name} value={pr.paidAmount} max={d.total} />
-              <small>{t('debt.paidOf', { paid: pr.paidCount, count: d.count, left: pr.remainingCount })}</small>
-              <br />
-              <small>{t('debt.remaining', { amount: fmt(pr.remainingAmount, d.currency) })}</small>
-              {pr.nextDue ? <><br /><small>{t('debt.nextDue', { date: pr.nextDue })}</small></> : null}
-              {pr.estimatedEnd ? <><br /><small>{t('debt.estEnd', { date: pr.estimatedEnd })}</small></> : null}
-            </li>
-          );
-        })}
-      </ul>
+    <div class="dash mg mg-debts">
+      <div class="dash-head">
+        <div>
+          <h2 class="dash-title">{t('debt.title')}</h2>
+          <p class="dash-period">{spaceName(state, p.spaceId)}</p>
+        </div>
+        <div class="dash-head-actions">
+          <a class="k-btn outline" href={p.base}>{t('common.backDash')}</a>
+        </div>
+      </div>
+      {debts.length === 0 ? (
+        <Card>
+          <Empty icon="loans" text={t('debt.none')} />
+        </Card>
+      ) : (
+        <ul class="mg-grid debt-grid">
+          {debts.map((d) => {
+            const pr = debtProgress(state, d.id, today);
+            const pct = d.total > 0 ? Math.min(100, Math.round((pr.paidAmount / d.total) * 100)) : 0;
+            return (
+              <li key={d.id} class={`k-card debt-card${d.closed ? ' closed' : ''}`} data-testid={`debt-${d.id}`}>
+                <a class="debt-card-head" href={`${p.base}/debts?id=${enc(d.id)}`}>
+                  <span class="mg-icon tone-gold"><Icon name="loans" /></span>
+                  <span class="debt-card-title">
+                    <strong>{d.name}</strong>
+                    <span class="debt-card-badges">
+                      {d.closed ? <Badge tone="muted">{t('debt.closedTag')}</Badge> : null}
+                      {pr.overdueCount > 0 && !d.closed ? <Badge tone="coral">{t('debt.overdue', { n: pr.overdueCount })}</Badge> : null}
+                    </span>
+                  </span>
+                  <Icon name="chevronRight" />
+                </a>
+                <div class="debt-card-amount">{t('debt.remaining', { amount: fmt(pr.remainingAmount, d.currency) })}</div>
+                <Progress label={d.name} value={pr.paidAmount} max={d.total} />
+                <div class="debt-card-paid">
+                  <span>{t('debt.paidOf', { paid: pr.paidCount, count: d.count, left: pr.remainingCount })}</span>
+                  <span class="debt-pct">{pct}%</span>
+                </div>
+                <div class="debt-card-meta">
+                  {pr.nextDue ? <span>{t('debt.nextDue', { date: pr.nextDue })}</span> : null}
+                  {pr.estimatedEnd ? <span>{t('debt.estEnd', { date: pr.estimatedEnd })}</span> : null}
+                </div>
+              </li>
+            );
+          })}
+        </ul>
+      )}
 
-      <section class="section">
-        <h2>{t('debt.new')}</h2>
-        <div class="field">
-          <label>
-            <span>{t('debt.name')}</span>
-            <input type="text" value={name} autoComplete="off" onInput={(e) => setName(e.currentTarget.value)} />
-          </label>
+      <Card title={t('debt.new')} class="mg-form-card">
+        <div class="mg-fields">
+          {field(t('debt.name'), <input type="text" value={name} autoComplete="off" onInput={(e) => setName(e.currentTarget.value)} />)}
+          {currencies.length > 1 ? <CurrencySelect label={t('debt.currency')} value={cur} options={currencies} onChange={setCurrency} /> : null}
+          <AmountInput label={t('debt.total')} value={total} onInput={setTotal} currency={cur || undefined} format={numberFormat} />
+          <AmountInput label={t('debt.installment')} value={installment} onInput={setInstallment} currency={cur || undefined} format={numberFormat} />
+          {field(t('debt.count'), <input type="text" inputMode="numeric" value={count} autoComplete="off" onInput={(e) => setCount(e.currentTarget.value)} />)}
+          {field(t('debt.firstDue'), <input type="date" value={firstDue} onInput={(e) => setFirstDue(e.currentTarget.value)} />)}
+          {field(t('debt.dueDay'), <input type="text" inputMode="numeric" value={dueDay} autoComplete="off" onInput={(e) => setDueDay(e.currentTarget.value)} />)}
+          {field(t('debt.alreadyPaid'), <input type="text" inputMode="numeric" value={paidN} autoComplete="off" onInput={(e) => setPaidN(e.currentTarget.value)} />)}
+          {field(t('debt.note'), <input type="text" value={note} autoComplete="off" onInput={(e) => setNote(e.currentTarget.value)} />)}
         </div>
-        {currencies.length > 1 ? <CurrencySelect label={t('debt.currency')} value={cur} options={currencies} onChange={setCurrency} /> : null}
-        <AmountInput label={t('debt.total')} value={total} onInput={setTotal} currency={cur || undefined} format={numberFormat} />
-        <AmountInput label={t('debt.installment')} value={installment} onInput={setInstallment} currency={cur || undefined} format={numberFormat} />
-        <div class="field">
-          <label>
-            <span>{t('debt.count')}</span>
-            <input type="text" inputMode="numeric" value={count} autoComplete="off" onInput={(e) => setCount(e.currentTarget.value)} />
-          </label>
-        </div>
-        <div class="field">
-          <label>
-            <span>{t('debt.firstDue')}</span>
-            <input type="date" value={firstDue} onInput={(e) => setFirstDue(e.currentTarget.value)} />
-          </label>
-        </div>
-        <div class="field">
-          <label>
-            <span>{t('debt.dueDay')}</span>
-            <input type="text" inputMode="numeric" value={dueDay} autoComplete="off" onInput={(e) => setDueDay(e.currentTarget.value)} />
-          </label>
-        </div>
-        <div class="field">
-          <label>
-            <span>{t('debt.alreadyPaid')}</span>
-            <input type="text" inputMode="numeric" value={paidN} autoComplete="off" onInput={(e) => setPaidN(e.currentTarget.value)} />
-          </label>
-        </div>
-        <div class="field">
-          <label>
-            <span>{t('debt.note')}</span>
-            <input type="text" value={note} autoComplete="off" onInput={(e) => setNote(e.currentTarget.value)} />
-          </label>
-        </div>
-        <div class="field">
-          <label>
-            <input type="checkbox" checked={addRec} onChange={(e) => setAddRec(e.currentTarget.checked)} /> <span>{t('debt.addRecurring')}</span>
-          </label>
-        </div>
+        <label class="mg-check">
+          <input type="checkbox" checked={addRec} onChange={(e) => setAddRec(e.currentTarget.checked)} /> <span>{t('debt.addRecurring')}</span>
+        </label>
         {tried && !valid ? <p class="error" role="alert">{t('debt.invalid')}</p> : null}
         {saver.err ? <p class="error" role="alert">{t('common.saveFailed')}</p> : null}
-        <button type="button" disabled={saver.busy} onClick={() => void create()}>
-          {t('debt.create')}
-        </button>
-      </section>
+        <div class="mg-actions">
+          <Button disabled={saver.busy} onClick={() => void create()}>
+            <Icon name="plus" />
+            {t('debt.create')}
+          </Button>
+        </div>
+      </Card>
     </div>
   );
 }
@@ -208,9 +220,13 @@ function DebtDetail(p: { ctx: C; spaceId: ID; state: SpaceState; debtId: ID; bas
   const fmt = (v: number, c: string) => formatAmount(v, c, numberFormat);
   if (!debt)
     return (
-      <div class="card">
-        <p class="note">{t('debt.notFound')}</p>
-        <a href={`${p.base}/debts`}>{t('debt.allDebts')}</a>
+      <div class="dash mg">
+        <Card>
+          <Empty icon="loans" text={t('debt.notFound')} />
+          <div class="mg-actions center">
+            <a class="k-btn outline" href={`${p.base}/debts`}>{t('debt.allDebts')}</a>
+          </div>
+        </Card>
       </div>
     );
   const pr = debtProgress(state, debt.id, today);
@@ -232,58 +248,91 @@ function DebtDetail(p: { ctx: C; spaceId: ID; state: SpaceState; debtId: ID; bas
   };
   const close = () => saver.run(() => engine.record(p.spaceId, { op: 'patch', type: 'debt', key: debt.id, data: { closed: true } }).then(() => undefined));
 
+  const pct = debt.total > 0 ? Math.min(100, Math.round((pr.paidAmount / debt.total) * 100)) : 0;
   return (
-    <div class="card">
-      <h2 class="page-title">{debt.name}</h2>
-      <p><a href={`${p.base}/debts`}>{t('debt.allDebts')}</a></p>
-      {debt.closed ? <p class="note">({t('debt.closedTag')})</p> : null}
-      <Progress label={debt.name} value={pr.paidAmount} max={debt.total} />
-      <p>{t('debt.paidOf', { paid: pr.paidCount, count: debt.count, left: pr.remainingCount })}</p>
-      <p>{t('debt.remaining', { amount: fmt(pr.remainingAmount, debt.currency) })}</p>
-      {pr.nextDue ? <p>{t('debt.nextDue', { date: pr.nextDue })}</p> : null}
-      {pr.estimatedEnd ? <p>{t('debt.estEnd', { date: pr.estimatedEnd })}</p> : null}
-      {pr.overdueCount > 0 && !debt.closed ? <p><span class="badge">{t('debt.overdue', { n: pr.overdueCount })}</span></p> : null}
-      {debt.note ? <p class="note">{debt.note}</p> : null}
+    <div class="dash mg mg-debt">
+      <div class="dash-head">
+        <div>
+          <h2 class="dash-title">{debt.name}</h2>
+          <p class="dash-period">
+            {spaceName(state, p.spaceId)}
+            {debt.closed ? <Badge tone="muted">{t('debt.closedTag')}</Badge> : null}
+            {pr.overdueCount > 0 && !debt.closed ? <Badge tone="coral">{t('debt.overdue', { n: pr.overdueCount })}</Badge> : null}
+          </p>
+        </div>
+        <div class="dash-head-actions">
+          <a class="k-btn outline" href={`${p.base}/debts`}>
+            <Icon name="chevronLeft" />
+            {t('debt.allDebts')}
+          </a>
+          {!debt.closed ? (
+            <Button variant="outline" disabled={saver.busy} onClick={() => void close()}>{t('debt.close')}</Button>
+          ) : null}
+        </div>
+      </div>
+
+      <Card class="debt-progress">
+        <div class="debt-card-paid big">
+          <span>{t('debt.paidOf', { paid: pr.paidCount, count: debt.count, left: pr.remainingCount })}</span>
+          <span class="debt-pct">{pct}%</span>
+        </div>
+        <Progress label={debt.name} value={pr.paidAmount} max={debt.total} />
+        {debt.note ? <p class="debt-note">{debt.note}</p> : null}
+      </Card>
+
+      <div class="dash-stats mg-stats">
+        <div><StatCard icon="loans" tone="coral" label={t('debt.stat.remaining')} value={fmt(pr.remainingAmount, debt.currency)} /></div>
+        <div><StatCard icon="income" tone="green" label={t('debt.stat.paid')} value={fmt(pr.paidAmount, debt.currency)} /></div>
+        <div><StatCard icon="calendar" tone="blue" label={t('debt.stat.nextDue')} value={pr.nextDue ? fmtDate(pr.nextDue, { day: 'numeric', month: 'short', year: 'numeric' }) : '—'} /></div>
+        <div><StatCard icon="reports" tone="purple" label={t('debt.stat.estEnd')} value={pr.estimatedEnd ? fmtDate(pr.estimatedEnd, { day: 'numeric', month: 'short', year: 'numeric' }) : '—'} /></div>
+      </div>
 
       {saver.err ? <p class="error" role="alert">{t('common.saveFailed')}</p> : null}
 
-      <section class="section">
-        <h2>{t('debt.history')}</h2>
-        {pr.payments.length === 0 ? <p class="note">{t('debt.noPayments')}</p> : null}
-        <ul class="list">
-          {pr.payments.map((tx) => (
-            <li key={tx.id} class="spread" data-testid={`pay-${tx.id}`}>
-              <span>{tx.date} · {fmt(tx.amount, tx.currency)}</span>
-              {confirmId === tx.id ? (
-                <span role="group">
-                  <small>{t('common.confirmDelete')}</small>
-                  <button type="button" disabled={saver.busy} onClick={() => void delPayment(tx.id)}>{t('common.confirmYes')}</button>
-                  <button type="button" class="secondary" onClick={() => setConfirmId('')}>{t('common.cancel')}</button>
-                </span>
-              ) : (
-                <button type="button" class="secondary" onClick={() => setConfirmId(tx.id)}>{t('common.delete')}</button>
-              )}
-            </li>
-          ))}
-        </ul>
-      </section>
+      <div class="dash-row mg-split">
+        <Card title={t('debt.history')} subtitle={t('debt.installmentLine', { amount: fmt(debt.installment, debt.currency), count: debt.count })} class="mg-table">
+          <Table
+            class="mg-pay-table"
+            empty={t('debt.noPayments')}
+            columns={[
+              { key: 'date', header: t('debt.payDate') },
+              { key: 'amount', header: t('debt.payAmount'), align: 'right' },
+              { key: 'act', header: t('common.actions'), align: 'right', class: 'mg-act' },
+            ]}
+            rowProps={(i) => ({ key: pr.payments[i].id, testId: `pay-${pr.payments[i].id}` })}
+            rows={pr.payments.map((tx) => ({
+              date: tx.date,
+              amount: <span class="mg-amt">{fmt(tx.amount, tx.currency)}</span>,
+              act:
+                confirmId === tx.id ? (
+                  <span role="group" class="mg-confirm">
+                    <small>{t('common.confirmDelete')}</small>
+                    <Button class="danger sm" disabled={saver.busy} onClick={() => void delPayment(tx.id)}>{t('common.confirmYes')}</Button>
+                    <Button variant="outline" class="sm" onClick={() => setConfirmId('')}>{t('common.cancel')}</Button>
+                  </span>
+                ) : (
+                  <Button variant="ghost" class="sm mg-del" onClick={() => setConfirmId(tx.id)}>{t('common.delete')}</Button>
+                ),
+            }))}
+          />
+        </Card>
 
-      <section class="section">
-        <h2>{t('debt.addPast')}</h2>
-        <div class="field">
-          <label>
-            <span>{t('debt.payDate')}</span>
-            <input type="date" value={date} onInput={(e) => setDate(e.currentTarget.value)} />
-          </label>
-        </div>
-        <AmountInput label={t('debt.payAmount')} value={amount} onInput={setAmount} currency={debt.currency} format={numberFormat} />
-        {tried && !valid ? <p class="error" role="alert">{t('debt.invalid')}</p> : null}
-        <button type="button" disabled={saver.busy} onClick={() => void addPayment()}>{t('debt.addPayment')}</button>
-      </section>
-
-      {!debt.closed ? (
-        <button type="button" class="secondary" disabled={saver.busy} onClick={() => void close()}>{t('debt.close')}</button>
-      ) : null}
+        <Card title={t('debt.addPast')} class="mg-form-card">
+          <div class="mg-fields one">
+            <div class="field">
+              <label>
+                <span>{t('debt.payDate')}</span>
+                <input type="date" value={date} onInput={(e) => setDate(e.currentTarget.value)} />
+              </label>
+            </div>
+            <AmountInput label={t('debt.payAmount')} value={amount} onInput={setAmount} currency={debt.currency} format={numberFormat} />
+          </div>
+          {tried && !valid ? <p class="error" role="alert">{t('debt.invalid')}</p> : null}
+          <div class="mg-actions">
+            <Button disabled={saver.busy} onClick={() => void addPayment()}>{t('debt.addPayment')}</Button>
+          </div>
+        </Card>
+      </div>
     </div>
   );
 }
