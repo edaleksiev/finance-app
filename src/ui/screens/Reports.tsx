@@ -91,7 +91,9 @@ export function buildReport(engine: ScreenEngine, spaceIds: ID[], q: Record<stri
   const sp: Spaces = spaceIds.map((id) => ({ id, state: engine.state(id) }));
   const single = sp.length === 1;
   const startDay = single ? (sp[0].state.meta?.periodStartDay ?? 1) : 1;
-  let kind: RangeKind = (RANGE_KINDS as string[]).includes(q.range) ? (q.range as RangeKind) : 'month';
+  // no range in the URL: a single space whose pay period starts after the 1st opens on that period, otherwise the month
+  const fallback: RangeKind = single && startDay > 1 ? 'period' : 'month';
+  let kind: RangeKind = (RANGE_KINDS as string[]).includes(q.range) ? (q.range as RangeKind) : fallback;
   if (kind === 'period' && !single) kind = 'month';
   const customError = kind === 'custom' ? checkCustom(q.from, q.to) : null;
   const range: DateRange =

@@ -146,9 +146,9 @@ describe('Reports screen', () => {
     expect(screen.getByTestId('rep-range').textContent).toContain('1 Sept – 10 Oct 2026');
   });
 
-  it('month range by default: daily buckets, summary with transfers in and out shown separately', () => {
+  it('month range: daily buckets, summary with transfers in and out shown separately', () => {
     setScope({ kind: 'space', spaceId: 'p' });
-    show('#/reports');
+    show('#/reports?range=month');
     expect(within(screen.getByTestId('rep-bars')).getAllByRole('row')).toHaveLength(31); // header + 30 days
     expect(screen.getByTestId('stat-income').textContent).toContain('3.000,00 €');
     expect(screen.getByTestId('stat-expense').textContent).toContain('1.050,00 €');
@@ -174,7 +174,7 @@ describe('Reports screen', () => {
   it('per-member rows only for members of the scope spaces', () => {
     const engine = data().engine;
     setScope({ kind: 'space', spaceId: 'p' });
-    show('#/reports', engine);
+    show('#/reports?range=month', engine);
     const names = () => rowsOf('rep-members').map((r) => r.querySelector('td')!.textContent);
     expect(names()).toEqual(['User A', 'Others']);
     cleanup();
@@ -183,6 +183,28 @@ describe('Reports screen', () => {
     expect(names()).toContain('User B');
     expect(names()).not.toContain('User C'); // only in a space the user does not hold
     expect(screen.getByTestId('rep-members').textContent).not.toContain('gone');
+  });
+
+  it('default range: the pay period for a single space whose period starts after the 1st, otherwise the month', () => {
+    const engine = data().engine;
+    const ranges = ['Week', 'Month', 'Pay period', 'Year', 'Custom'];
+    const checked = () => screen.getAllByRole('radio').filter((r) => ranges.includes(r.textContent ?? '') && r.getAttribute('aria-checked') === 'true').map((r) => r.textContent);
+    setScope({ kind: 'space', spaceId: 'p' }); // period starts on the 26th
+    show('#/reports', engine);
+    expect(checked()).toEqual(['Pay period']);
+    expect(screen.getByTestId('rep-range').textContent).toContain('26 Nov – 25 Dec');
+    cleanup();
+    setScope({ kind: 'space', spaceId: 's' }); // period starts on the 1st
+    show('#/reports', engine);
+    expect(checked()).toEqual(['Month']);
+    cleanup();
+    setScope({ kind: 'all' });
+    show('#/reports', engine);
+    expect(checked()).toEqual(['Month']);
+    cleanup();
+    setScope({ kind: 'space', spaceId: 'p' });
+    show('#/reports?range=month', engine); // an explicit choice wins
+    expect(checked()).toEqual(['Month']);
   });
 
   it('per-space table only in the All scope; pay period only for a single space', () => {
@@ -200,7 +222,7 @@ describe('Reports screen', () => {
 
   it('category table: amount, share and change against the previous range; donut alongside', () => {
     setScope({ kind: 'space', spaceId: 'p' });
-    show('#/reports');
+    show('#/reports?range=month');
     const rows = rowsOf('rep-cats').map((r) => [...r.querySelectorAll('td')].map((c) => c.textContent));
     expect(rows[0]).toEqual(['Housing', '600,00 €', '57,1%', 'New']);
     expect(rows[1]).toEqual(['Groceries', '450,00 €', '42,9%', '+114%']);
@@ -244,7 +266,7 @@ describe('Reports screen', () => {
   it('Excel export covers the scope spaces for the range; ephemeral mode asks first', async () => {
     chooseMode('ephemeral');
     setScope({ kind: 'space', spaceId: 'p' });
-    show('#/reports');
+    show('#/reports?range=month');
     fireEvent.click(screen.getByRole('button', { name: 'Export Excel' }));
     expect(screen.getByRole('alertdialog').textContent).toContain('not encrypted');
     expect(downloads.calls).toHaveLength(0);
