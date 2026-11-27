@@ -496,6 +496,12 @@ export const tr: Record<keyof typeof en, string> = {
   'scope.all': 'Tümü',
   'chart.other': 'Diğer',
   'chart.empty': 'Bu dönem için veri yok',
+  'chart.caption.bars': 'Döneme göre gelir ve giderler',
+  'chart.caption.donut': 'Dağılım',
+  'chart.col.item': 'Kalem',
+  'chart.col.share': 'Pay',
+  'chart.col.amount': 'Tutar',
+  'chart.col.period': 'Dönem',
   'chart.bars.aria': 'Gelir {income}, gider {expense}',
-  'chart.donut.aria': 'Toplam {total}',
+  'chart.donut.aria': '{label}: {total}. {items}',
 };

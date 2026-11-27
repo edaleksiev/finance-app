@@ -1,5 +1,6 @@
+import { useEffect, useRef, useState } from 'preact/hooks';
 import { formatAmount, type NumberFormat } from '../../core/money';
-import { t } from '../../i18n';
+import { getLang, t } from '../../i18n';
 import { Empty } from '../kit/Empty';
 
 export interface BarPair { label: string; income: number; expense: number }
@@ -20,33 +21,63 @@ function barPath(x: number, y: number, w: number, h: number, r: number): string 
   return `M${x},${y + h}V${y + rr}Q${x},${y} ${x + rr},${y}H${x + w - rr}Q${x + w},${y} ${x + w},${y + rr}V${y + h}Z`;
 }
 
+function compact(v: number, currency: string): string {
+  try {
+    return new Intl.NumberFormat(getLang(), { style: 'currency', currency, notation: 'compact', maximumFractionDigits: 1 }).format(v / 100);
+  } catch {
+    return String(Math.round(v / 100));
+  }
+}
+
 export function BarPairs(p: { data: BarPair[]; currency: string; format: NumberFormat; height?: number }) {
+  const box = useRef<HTMLDivElement>(null);
+  const [W, setW] = useState(640);
+  useEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    const measure = () => {
+      const w = Math.round(el.getBoundingClientRect().width);
+      if (w > 0) setW(w);
+    };
+    measure();
+    if (typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
   const data = p.data.map((d) => ({ label: d.label, income: clamp(d.income), expense: clamp(d.expense) }));
   const max = Math.max(0, ...data.flatMap((d) => [d.income, d.expense]));
-  if (data.length === 0 || max === 0) return <Empty icon="reports" text={t('chart.empty')} />;
+  if (data.length === 0 || max === 0) return <div ref={box}><Empty icon="reports" text={t('chart.empty')} /></div>;
 
   const fmt = (v: number) => formatAmount(v, p.currency, p.format);
   const H = p.height ?? 220;
-  const W = 640;
-  const padL = 64, padR = 8, padT = 10, padB = 24;
+  const narrow = W < 480;
+  const top = niceMax(max);
+  const yFmt = (v: number) => (narrow ? compact(v, p.currency) : fmt(v));
+  const ticks = [0, 0.25, 0.5, 0.75, 1].map((f) => Math.round(top * f));
+  const longest = Math.max(...ticks.map((v) => yFmt(v).length));
+  const padL = Math.ceil(longest * 6.4) + 12, padR = 8, padT = 10, padB = 24;
   const iw = W - padL - padR;
   const ih = H - padT - padB;
-  const top = niceMax(max);
   const y = (v: number) => padT + ih - (v / top) * ih;
   const slot = iw / data.length;
   const bw = Math.max(1, Math.min(24, (slot * 0.8) / 2));
-  const step = Math.ceil(data.length / 8);
+  const step = Math.ceil(data.length / Math.max(1, Math.min(8, Math.floor(iw / 56))));
   const totalIn = data.reduce((s, d) => s + d.income, 0);
   const totalEx = data.reduce((s, d) => s + d.expense, 0);
   const aria = t('chart.bars.aria', { income: fmt(totalIn), expense: fmt(totalEx) });
 
   return (
-    <div class="c-chart">
+    <div class="c-chart" ref={box}>
+      <ul class="c-legend-inline">
+        <li><span class="dot" style={{ background: 'var(--blue)' }} />{t('tx.type.income')}</li>
+        <li><span class="dot" style={{ background: 'var(--coral)' }} />{t('tx.type.expense')}</li>
+      </ul>
       <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label={aria} preserveAspectRatio="xMidYMid meet">
-        {[0, 0.25, 0.5, 0.75, 1].map((f) => (
+        {[0, 0.25, 0.5, 0.75, 1].map((f, k) => (
           <g key={f}>
             <line class="c-grid" x1={padL} x2={W - padR} y1={y(top * f)} y2={y(top * f)} />
-            <text class="c-axis" x={padL - 6} y={y(top * f) + 3} text-anchor="end">{fmt(Math.round(top * f))}</text>
+            <text class="c-axis" x={padL - 6} y={y(top * f) + 3} text-anchor="end">{yFmt(ticks[k])}</text>
           </g>
         ))}
         {data.map((d, i) => {
@@ -71,8 +102,9 @@ export function BarPairs(p: { data: BarPair[]; currency: string; format: NumberF
         })}
       </svg>
       <table class="sr-only">
+        <caption>{t('chart.caption.bars')}</caption>
         <thead>
-          <tr><th>{''}</th><th>{t('tx.type.income')}</th><th>{t('tx.type.expense')}</th></tr>
+          <tr><th scope="col">{t('chart.col.period')}</th><th scope="col">{t('tx.type.income')}</th><th scope="col">{t('tx.type.expense')}</th></tr>
         </thead>
         <tbody>
           {data.map((d, i) => (

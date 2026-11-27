@@ -494,6 +494,12 @@ export const en = {
   'scope.all': 'All',
   'chart.other': 'Other',
   'chart.empty': 'No data for this period',
+  'chart.caption.bars': 'Income and expenses by period',
+  'chart.caption.donut': 'Breakdown',
+  'chart.col.item': 'Item',
+  'chart.col.share': 'Share',
+  'chart.col.amount': 'Amount',
+  'chart.col.period': 'Period',
   'chart.bars.aria': 'Income {income}, expenses {expense}',
-  'chart.donut.aria': 'Total {total}',
+  'chart.donut.aria': '{label}: {total}. {items}',
 } as const;

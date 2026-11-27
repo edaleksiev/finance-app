@@ -10,7 +10,7 @@ const SW = 18;
 const C = 2 * Math.PI * R;
 const GAP_DEG = 1.5;
 
-export function Donut(p: { slices: DonutSlice[]; centerLabel: string; centerValue: string; format?: NumberFormat; currency?: string }) {
+export function Donut(p: { slices: DonutSlice[]; centerLabel: string; centerValue: string; format?: NumberFormat; currency: string }) {
   const clean = p.slices
     .map((s) => ({ ...s, value: Number.isFinite(s.value) && s.value > 0 ? s.value : 0 }))
     .filter((s) => s.value > 0)
@@ -23,9 +23,16 @@ export function Donut(p: { slices: DonutSlice[]; centerLabel: string; centerValu
   const items = top.map((s, i) => ({ label: s.label, value: s.value, color: s.color ?? PALETTE[i] }));
   if (rest.length) items.push({ label: t('chart.other'), value: rest.reduce((s, x) => s + x.value, 0), color: PALETTE[5] });
 
-  const fmt = (v: number) => (p.currency ? formatAmount(v, p.currency, p.format ?? DEFAULT_FORMAT) : String(v));
-  const pct = (v: number) => `${Math.round((v / total) * 100)}%`;
-  const aria = `${p.centerLabel}: ${p.centerValue}. ` + items.map((s) => `${s.label} ${fmt(s.value)} (${pct(s.value)})`).join(', ');
+  const fmt = (v: number) => formatAmount(v, p.currency, p.format ?? DEFAULT_FORMAT);
+  const pct = (v: number) => {
+    const r = Math.round((v / total) * 100);
+    return r === 0 && v > 0 ? '<1%' : `${r}%`;
+  };
+  const aria = t('chart.donut.aria', {
+    label: p.centerLabel,
+    total: p.centerValue,
+    items: items.map((s) => `${s.label} ${fmt(s.value)} (${pct(s.value)})`).join(', '),
+  });
 
   let acc = 0;
   const arcs = items.map((s) => {
@@ -72,6 +79,10 @@ export function Donut(p: { slices: DonutSlice[]; centerLabel: string; centerValu
         ))}
       </ul>
       <table class="sr-only">
+        <caption>{t('chart.caption.donut')}</caption>
+        <thead>
+          <tr><th scope="col">{t('chart.col.item')}</th><th scope="col">{t('chart.col.amount')}</th><th scope="col">{t('chart.col.share')}</th></tr>
+        </thead>
         <tbody>
           {items.map((s, i) => (
             <tr key={i}><th scope="row">{s.label}</th><td>{fmt(s.value)}</td><td>{pct(s.value)}</td></tr>
