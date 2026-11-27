@@ -165,13 +165,14 @@ describe('upcoming / dayEntries / remainingDebt / recent', () => {
     expect(u.filter((x) => x.date >= '2026-11-27').map((x) => x.date)).toEqual(['2026-12-03']);
     expect(u.map((x) => x.date)).toEqual(['2026-11-03', '2026-12-03']);
   });
-  it('dayEntries groups txs and due items per day', () => {
+  it('dayEntries groups transactions per day (due items come from dueList)', () => {
     const sp = f();
     const d = dayEntries(sp, '2026-11-26', '2026-12-02');
     expect(Object.keys(d)).toHaveLength(7);
-    expect(d['2026-11-28'].due.map((x) => x.name)).toEqual(['Rent']);
-    expect(d['2026-12-01'].due.map((x) => x.name)).toContain('Pay');
     expect(d['2026-11-27'].txs).toEqual([]);
+    expect(Object.keys(d['2026-11-28'])).toEqual(['txs']);
+    const w = dayEntries(sp, '2026-12-01', '2026-12-07');
+    expect(w['2026-12-06'].txs.map((x) => [x.spaceId, x.tx.debtId])).toEqual([['e1', 'd3']]);
   });
   it('remainingDebt sums per currency, skipping closed', () => {
     expect(remainingDebt(f(), '2026-11-27')).toEqual({ EUR: 20000, TRY: 2000 });

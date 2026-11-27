@@ -1,5 +1,5 @@
-// Read-side helpers for the dashboard. Same rules as aggregate.upcoming(), plus the references the
-// "Paid" action (recurring template + period) and the loan link (debt id) need.
+// Read-side helpers for the dashboard and calendar: the one implementation of "what is due" (aggregate.upcoming()
+// delegates here), with the references the "Paid" action (recurring template + period) and the loan link (debt id) need.
 import type { Currency, Minor } from '../core/money';
 import { addDays, periodOf, shiftPeriod } from '../core/period';
 import type { Spaces, UpcomingItem } from './aggregate';
@@ -7,8 +7,8 @@ import { unpaidSchedule } from './debts';
 import { pendingRecurring } from './recurring';
 import type { ID, Recurring } from './types';
 
-/** Same look-back as aggregate.upcoming(). */
-const OVERDUE_DAYS = 30;
+/** How far back unpaid items are still listed as overdue (dashboard, calendar, upcoming()). */
+export const OVERDUE_DAYS = 30;
 
 export interface DueItem extends UpcomingItem {
   /** unique within the list */

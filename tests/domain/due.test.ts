@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { emptyState } from '../../src/domain/events';
 import { upcoming, type Spaces } from '../../src/domain/aggregate';
-import { dueList, primaryCurrency } from '../../src/domain/due';
+import { OVERDUE_DAYS, dueList, primaryCurrency } from '../../src/domain/due';
 import type { SpaceState } from '../../src/domain/types';
 
 const mk = (id: string, startDay: number): SpaceState => {
@@ -39,6 +39,19 @@ describe('dueList', () => {
     expect(loan.recurring).toBeUndefined();
     expect(list.filter((i) => i.name === 'Salary').map((i) => i.periodKey)).toEqual(['2027-01']); // the paid one is gone
     expect(new Set(list.map((i) => i.key)).size).toBe(list.length);
+  });
+
+  it('one look-back for overdue items, shared with upcoming(): 30 days', () => {
+    expect(OVERDUE_DAYS).toBe(30);
+    const sp = fixture();
+    const today = '2026-11-27';
+    // the oldest listed date is never older than the shared look-back
+    for (const i of dueList(sp, today, 0)) expect(i.date >= '2026-10-28').toBe(true);
+    expect(upcoming(sp, today, 0).map((i) => i.date)).toEqual(dueList(sp, today, 0).map((i) => i.date));
+  });
+
+  it('upcoming() returns plain items (no Paid/loan references)', () => {
+    for (const i of upcoming(fixture(), '2026-11-27', 30)) expect(Object.keys(i).sort()).toEqual(['amount', 'currency', 'date', 'kind', 'kindIncome', 'name', 'spaceId']);
   });
 
   it('empty spaces give an empty list', () => {

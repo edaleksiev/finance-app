@@ -1,7 +1,7 @@
 import type { Currency, Minor } from '../core/money';
-import { addDays, periodOf, shiftPeriod } from '../core/period';
-import { pendingRecurring } from './recurring';
-import { debtProgress, unpaidSchedule } from './debts';
+import { addDays } from '../core/period';
+import { debtProgress } from './debts';
+import { dueList } from './due';
 import { balances } from './balances';
 import type { ID, SpaceState, Tx } from './types';
 
@@ -28,8 +28,6 @@ export interface UpcomingItem {
   currency: Currency;
   kindIncome: boolean;
 }
-
-const OVERDUE_DAYS = 30;
 
 function zeros(sp: Spaces): string[] {
   const out = new Set<string>();
@@ -123,33 +121,9 @@ export function series(
   return rows;
 }
 
-/** Unpaid recurring due dates and unpaid installments dated within [lo, hi]. */
-function dueItems(sp: Spaces, lo: string, hi: string): UpcomingItem[] {
-  const out: UpcomingItem[] = [];
-  for (const { id, state } of sp) {
-    const sd = state.meta?.periodStartDay ?? 1;
-    // walk every period overlapping [lo, hi]
-    let p = periodOf(lo, sd);
-    for (let guard = 0; guard < 400 && p.start <= hi; guard++) {
-      for (const r of pendingRecurring(state, p)) {
-        if (r.paid || r.rec.debtId || r.dueDate < lo || r.dueDate > hi) continue; // debt-linked templates: covered by installments
-        out.push({ date: r.dueDate, spaceId: id, kind: 'recurring', name: r.rec.name, amount: r.rec.amount, currency: r.rec.currency, kindIncome: r.rec.kind === 'income' });
-      }
-      p = shiftPeriod(p, 1, sd);
-    }
-    for (const debt of Object.values(state.debt)) {
-      if (debt.closed) continue;
-      for (const e of unpaidSchedule(state, debt.id, lo)) {
-        if (e.date < lo || e.date > hi) continue;
-        out.push({ date: e.date, spaceId: id, kind: 'installment', name: debt.name, amount: e.amount, currency: debt.currency, kindIncome: false });
-      }
-    }
-  }
-  return out.sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : a.spaceId < b.spaceId ? -1 : a.spaceId > b.spaceId ? 1 : a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
-}
-
+/** Unpaid recurring and installment items from `today - OVERDUE_DAYS` to `today + days` (see due.dueList). */
 export function upcoming(sp: Spaces, today: string, days: number): UpcomingItem[] {
-  return dueItems(sp, addDays(today, -OVERDUE_DAYS), addDays(today, Math.max(0, days)));
+  return dueList(sp, today, days).map(({ date, spaceId, kind, name, amount, currency, kindIncome }) => ({ date, spaceId, kind, name, amount, currency, kindIncome }));
 }
 
 export function recent(sp: Spaces, n: number): { spaceId: ID; tx: Tx }[] {
@@ -160,17 +134,14 @@ export function recent(sp: Spaces, n: number): { spaceId: ID; tx: Tx }[] {
   return all.slice(0, Math.floor(n));
 }
 
-/** `due` lists unpaid recurring/installment items on every day of the range, including past days (no cutoff). */
-export function dayEntries(
-  sp: Spaces, from: string, to: string,
-): Record<string, { txs: { spaceId: ID; tx: Tx }[]; due: UpcomingItem[] }> {
-  const out: Record<string, { txs: { spaceId: ID; tx: Tx }[]; due: UpcomingItem[] }> = {};
+/** Transactions per day of the range (due items: due.dueList). */
+export function dayEntries(sp: Spaces, from: string, to: string): Record<string, { txs: { spaceId: ID; tx: Tx }[] }> {
+  const out: Record<string, { txs: { spaceId: ID; tx: Tx }[] }> = {};
   if (from > to) return out;
-  for (let d = from; d <= to; d = addDays(d, 1)) out[d] = { txs: [], due: [] };
+  for (let d = from; d <= to; d = addDays(d, 1)) out[d] = { txs: [] };
   for (const { id, state } of sp) {
     for (const tx of Object.values(state.tx)) if (tx.date >= from && tx.date <= to) out[tx.date].txs.push({ spaceId: id, tx });
   }
-  for (const it of dueItems(sp, from, to)) out[it.date].due.push(it);
   return out;
 }
 
