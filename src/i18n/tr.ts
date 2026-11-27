@@ -11,6 +11,7 @@ export const tr: Record<keyof typeof en, string> = {
   'common.language': 'Dil',
   'common.lock': 'Kilitle',
   'common.dismiss': 'Kapat',
+  'common.close': 'Kapat',
   'app.tokenSettingsLink': 'Anahtarı Ayarlar\'dan yenileyin',
   'common.writeDown': 'Bunu yaz. Ortak bilgisayarda kopyalama sunulmaz, çünkü pano gizli değildir.',
   'lang.en': 'English',

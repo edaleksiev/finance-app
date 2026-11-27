@@ -1,0 +1,64 @@
+/* UI kit. Classes are prefixed k- so legacy .card/.badge/.sheet rules keep working. */
+.icon { flex: none; vertical-align: middle; }
+
+.hero { background: var(--hero-bg); color: #fff; box-shadow: var(--shadow); border-color: transparent; }
+.hero .k-card-sub, .hero .k-stat-label, .hero .k-stat-hint { color: rgba(255, 255, 255, 0.78); }
+
+.k-card { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 16px; margin: 0 0 16px; color: var(--ink); }
+.k-card-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; margin-bottom: 12px; }
+.k-card-title { font-size: var(--fs-16); font-weight: 600; margin: 0; }
+.k-card-sub { font-size: var(--fs-12); color: var(--muted); margin: 2px 0 0; }
+.k-card-action { display: flex; align-items: center; gap: 8px; }
+
+.k-stat { display: flex; gap: 12px; align-items: center; background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 16px; color: var(--ink); --tone: var(--blue); }
+.k-stat.tone-green { --tone: var(--green); }
+.k-stat.tone-coral { --tone: var(--coral); }
+.k-stat.tone-blue { --tone: var(--blue); }
+.k-stat.tone-purple { --tone: var(--purple); }
+.k-stat-icon { display: inline-flex; align-items: center; justify-content: center; width: 40px; height: 40px; border-radius: 10px; color: var(--tone); background: color-mix(in srgb, var(--tone) 14%, transparent); }
+.k-stat-label { font-size: var(--fs-12); color: var(--muted); }
+.k-stat-value { font-size: var(--fs-24); font-weight: 700; line-height: 1.2; color: var(--tone); font-variant-numeric: tabular-nums; }
+.k-stat-hint { font-size: var(--fs-12); color: var(--muted); margin-top: 2px; }
+
+.k-btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; padding: 0 16px; border-radius: 10px; font-size: var(--fs-14); font-weight: 600; border: 1px solid var(--blue); background: var(--blue); color: var(--accent-fg); cursor: pointer; }
+.k-btn.primary { background: var(--navy); border-color: var(--navy); color: #fff; }
+:root[data-theme='dark'] .k-btn.primary { background: var(--blue); border-color: var(--blue); color: var(--accent-fg); }
+.k-btn.outline { background: transparent; color: var(--ink); border-color: var(--line); }
+.k-btn.ghost { background: transparent; border-color: transparent; color: var(--blue); }
+.k-btn:focus-visible, .k-icon-btn:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
+.k-btn:disabled { opacity: 0.5; cursor: default; }
+
+.k-icon-btn { display: inline-flex; align-items: center; justify-content: center; width: 44px; height: 44px; min-height: 44px; padding: 0; border-radius: 10px; border: 0; background: transparent; color: var(--muted); cursor: pointer; }
+
+.k-badge { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: var(--fs-12); font-weight: 600; background: color-mix(in srgb, var(--tone, var(--muted)) 14%, transparent); color: var(--tone, var(--muted)); }
+.k-badge.tone-green { --tone: var(--green); }
+.k-badge.tone-coral { --tone: var(--coral); }
+.k-badge.tone-blue { --tone: var(--blue); }
+.k-badge.tone-purple { --tone: var(--purple); }
+.k-badge.tone-gold { --tone: var(--gold); }
+.k-badge.tone-muted { --tone: var(--muted); }
+
+.k-empty { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 32px 16px; color: var(--muted); text-align: center; }
+.k-empty p { margin: 0; font-size: var(--fs-14); }
+
+.k-table-wrap { overflow-x: auto; }
+.k-table { width: 100%; border-collapse: collapse; font-size: var(--fs-14); }
+.k-table th { font-size: var(--fs-12); font-weight: 600; color: var(--muted); text-align: left; padding: 8px 12px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+.k-table td { padding: 12px; border-bottom: 1px solid var(--line); }
+.k-table .r { text-align: right; font-variant-numeric: tabular-nums; }
+.k-table-empty { color: var(--muted); font-size: var(--fs-14); text-align: center; padding: 16px; margin: 0; }
+
+.k-backdrop { position: fixed; inset: 0; z-index: 100; background: var(--overlay); display: flex; align-items: center; justify-content: center; padding: 16px; }
+.k-backdrop.sheet { align-items: flex-end; padding: 0; }
+.k-modal, .k-sheet { background: var(--card); color: var(--ink); display: flex; flex-direction: column; overflow: hidden; }
+.k-modal { width: min(32rem, 100%); max-height: 90vh; border-radius: 16px; box-shadow: var(--shadow); }
+.k-sheet { width: 100%; max-height: 90vh; border-radius: 16px 16px 0 0; padding-bottom: env(safe-area-inset-bottom); animation: k-rise 0.2s ease-out; }
+.k-modal:focus, .k-sheet:focus { outline: none; }
+.k-overlay-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 8px 8px 8px 16px; border-bottom: 1px solid var(--line); }
+.k-overlay-head h2 { font-size: var(--fs-16); margin: 0; }
+.k-overlay-body { overflow: auto; padding: 16px; -webkit-overflow-scrolling: touch; }
+@keyframes k-rise { from { transform: translateY(24px); opacity: 0; } to { transform: none; opacity: 1; } }
+@media (prefers-reduced-motion: reduce) {
+  .k-sheet { animation: none; }
+  .k-btn, .k-icon-btn { transition: none; }
+}
