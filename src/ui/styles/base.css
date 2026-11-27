@@ -1,7 +1,7 @@
 /* Base element styles and the few shared plain classes still in use (forms, messages, notices, auth rows).
    Variables live in tokens.css; screen layouts in screens.css. */
 * { box-sizing: border-box; }
-body { margin: 0; background: var(--bg); color: var(--fg); line-height: 1.45; }
+body { margin: 0; background: var(--bg); color: var(--ink); line-height: 1.45; }
 a { color: var(--blue-text); }
 h1 { font-size: 1.4rem; margin: 0.5rem 0 1rem; }
 .field { display: block; margin: 0 0 0.9rem; }
@@ -14,7 +14,7 @@ input, textarea, select {
 textarea { resize: vertical; }
 button {
   font: inherit; padding: 0.65rem 1rem; border-radius: 0.5rem; cursor: pointer;
-  border: 1px solid var(--accent); background: var(--accent); color: var(--accent-fg); min-height: 2.75rem;
+  border: 1px solid var(--blue); background: var(--blue); color: var(--accent-fg); min-height: 2.75rem;
 }
 button.secondary, button.link { background: transparent; color: var(--blue-text); }
 button.link { border-color: transparent; padding: 0.4rem 0; min-height: 0; text-align: left; }

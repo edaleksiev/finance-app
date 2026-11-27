@@ -3,7 +3,6 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { cleanup, render } from '@testing-library/preact';
 import { BarPairs, niceMax } from '../../src/ui/charts/BarPairs';
 import { Donut } from '../../src/ui/charts/Donut';
-import { Sparkline } from '../../src/ui/charts/Sparkline';
 import { DEFAULT_FORMAT } from '../../src/core/money';
 
 afterEach(cleanup);
@@ -87,16 +86,5 @@ describe('extra', () => {
     expect(container.querySelector('[role="img"]')!.getAttribute('aria-label')).toContain('9,00 €');
     const one = render(<Donut slices={[{ label: 'big', value: 100000 }, { label: 'tiny', value: 1 }]} centerLabel="T" centerValue="x" currency="EUR" />);
     expect(one.container.querySelector('.c-legend')!.textContent).toContain('<1%');
-  });
-});
-
-describe('Sparkline', () => {
-  it('handles empty, single and flat values', () => {
-    for (const v of [[], [5], [0, 0, 0], [1, 3, 2]]) {
-      const { container, unmount } = render(<Sparkline values={v} />);
-      expect(container.querySelector('svg')!.getAttribute('aria-hidden')).toBe('true');
-      expect(attrsBad(container)).toEqual([]);
-      unmount();
-    }
   });
 });

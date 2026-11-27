@@ -922,7 +922,7 @@
 }
 @media (max-width: 699.98px) {
   .mg-grid { grid-template-columns: minmax(0, 1fr); gap: 14px; }
-  .mg-head-actions, .mg .dash-head-actions { width: 100%; }
+  .mg .dash-head-actions { width: 100%; }
   .mg .dash-head-actions .k-btn { flex: 1 1 auto; }
   .mg .dash-head-actions .txp-nav { flex: 1 1 100%; justify-content: space-between; }
   .mg .dash-head-actions .txp-nav .k-icon-btn { width: 44px; height: 44px; min-height: 44px; }

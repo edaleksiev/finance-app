@@ -17,9 +17,7 @@
   --blue-text: #245b96;
   --purple-text: #5d43a6;
 
-  /* legacy aliases used by older screens */
-  --fg: var(--ink);
-  --accent: var(--blue);
+  /* text on a filled blue surface */
   --accent-fg: #ffffff;
   --danger: #b3261e;
 

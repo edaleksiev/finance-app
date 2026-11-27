@@ -6,7 +6,7 @@
     --navy: #173f75; --blue: #3478bd; --ink: #1d3049; --muted: #5b6b80; --line: #e7ecf2; --bg: #ffffff; --card: #ffffff;
     --green: #15966c; --coral: #d4685a; --gold: #c99a2e; --purple: #7a5cc7;
     --green-text: #0c6e4f; --coral-text: #a8423a; --gold-text: #7f5c10; --blue-text: #245b96; --purple-text: #5d43a6;
-    --fg: var(--ink); --shadow: none;
+    --shadow: none;
     color-scheme: light;
     font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
   }
