@@ -1,5 +1,6 @@
 import type { ComponentChildren } from 'preact';
-import { useState } from 'preact/hooks';
+import { useRef, useState } from 'preact/hooks';
+import { t } from '../../i18n';
 import { useCtx, type ScreenCtx } from '../ctx';
 import { useBreakpoint, useScope, useSidebarExpanded } from '../hooks';
 import { go, useRoute } from '../router';
@@ -28,6 +29,7 @@ export function Shell(p: ScreenCtx & { title: string; actions?: ComponentChildre
   const [railOpen, setRailOpen] = useSidebarExpanded();
   const [more, setMore] = useState(false);
   const [choice, setChoice] = useState<Choice | null>(null);
+  const main = useRef<HTMLElement>(null);
   if (!nav) return <>{p.children}</>;
   const { ctx, route, groups } = nav;
 
@@ -36,10 +38,21 @@ export function Shell(p: ScreenCtx & { title: string; actions?: ComponentChildre
 
   return (
     <div class={`shell bp-${bp}`}>
+      {/* focus moves to the content without touching the hash (the router owns it) */}
+      <a
+        class="skip-link"
+        href="#main"
+        onClick={(e) => {
+          e.preventDefault();
+          main.current?.focus();
+        }}
+      >
+        {t('nav.skip')}
+      </a>
       {bp !== 'phone' ? <Sidebar groups={groups} rail={bp === 'tablet' && !railOpen} onChoose={setChoice} /> : null}
       <div class="shell-body">
         <TopBar title={p.title} actions={p.actions} bp={bp} expanded={railOpen} onToggle={() => setRailOpen(!railOpen)} session={ctx.session} engine={ctx.engine} />
-        <main class="shell-main" id="main-content">{p.children}</main>
+        <main class="shell-main" id="main" tabIndex={-1} ref={main}>{p.children}</main>
       </div>
       {bp === 'phone' ? (
         <BottomTabs groups={groups} moreOpen={more} moreCurrent={route.name === 'more'} onAdd={add} onMore={() => setMore(true)} onChoose={setChoice} />

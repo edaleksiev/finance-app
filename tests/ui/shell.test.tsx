@@ -368,3 +368,38 @@ describe('Scope on per-space pages', () => {
     }
   });
 });
+
+describe('Skip link and style tokens', () => {
+  it('"Skip to content" is the first focusable element and moves focus to the main content', () => {
+    for (const w of [390, 820, 1440]) {
+      width(w);
+      location.hash = '#/dashboard';
+      const { container, unmount } = shell();
+      const first = container.querySelector<HTMLElement>('a[href], button, select, input, [tabindex]:not([tabindex="-1"])')!;
+      expect(first.textContent).toBe('Skip to content');
+      expect(first.getAttribute('href')).toBe('#main');
+      const main = screen.getByRole('main');
+      expect(main.id).toBe('main');
+      fireEvent.click(first);
+      expect(document.activeElement).toBe(main);
+      expect(location.hash).toBe('#/dashboard'); // the hash router is not disturbed
+      unmount();
+    }
+    setLang('tr');
+    shell();
+    expect(screen.getByRole('link', { name: 'İçeriğe geç' })).toBeTruthy();
+  });
+
+  it('the skip link is hidden until focused', () => {
+    const css = readFileSync('src/ui/styles/shell.css', 'utf8').replace(/\s+/g, ' ');
+    expect(css).toMatch(/\.skip-link \{[^}]*position: absolute/);
+    expect(css).toMatch(/\.skip-link:focus(-visible)? \{/);
+  });
+
+  it('no legacy colour aliases: real tokens only', () => {
+    for (const f of ['tokens.css', 'base.css', 'kit.css', 'shell.css', 'screens.css', 'print.css']) {
+      const css = readFileSync(`src/ui/styles/${f}`, 'utf8');
+      expect(css, f).not.toMatch(/--fg\b|--accent\b(?!-)/);
+    }
+  });
+});

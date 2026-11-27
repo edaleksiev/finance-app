@@ -481,6 +481,7 @@ export const tr: Record<keyof typeof en, string> = {
   'nav.categories': 'Kategoriler',
   'nav.settings': 'Ayarlar',
   'nav.more': 'Daha fazla',
+  'nav.skip': 'İçeriğe geç',
   'nav.menu': 'Menü',
   'nav.profile': 'Profil',
   'nav.chooseSpace': 'Bir alan seçin',

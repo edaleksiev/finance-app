@@ -479,6 +479,7 @@ export const en = {
   'nav.categories': 'Categories',
   'nav.settings': 'Settings',
   'nav.more': 'More',
+  'nav.skip': 'Skip to content',
   'nav.menu': 'Menu',
   'nav.profile': 'Profile',
   'nav.chooseSpace': 'Choose a space',

@@ -10,6 +10,14 @@
 }
 
 .shell { display: flex; min-height: 100vh; min-height: 100dvh; background: var(--bg); color: var(--ink); }
+/* skip link: first focusable element, off screen until it has keyboard focus */
+.skip-link {
+  position: absolute; z-index: 100; left: max(8px, env(safe-area-inset-left)); top: 8px; transform: translateY(calc(-100% - 16px));
+  display: inline-flex; align-items: center; min-height: 44px; min-width: 44px; padding: 0 16px; border-radius: 10px;
+  background: var(--blue); color: var(--accent-fg); font-weight: 600; text-decoration: none;
+}
+.skip-link:focus { transform: none; outline: 2px solid var(--navy); outline-offset: 2px; }
+.shell-main:focus { outline: none; }
 .shell-body { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .shell-main {
   flex: 1; min-width: 0; padding: 24px var(--page-pad);
