@@ -18,6 +18,10 @@ const VIEWPORTS = [
   { name: 'ipad-landscape', width: 1366, height: 1024 },
   { name: 'iphone', width: 390, height: 844 },
 ];
+/** Extra viewport for the printable report (`reports/print…` routes only): A4 at 96 dpi, screen and print media. */
+const A4 = { name: 'a4', width: 794, height: 1123 };
+const isPrintRoute = (r: string) => r.startsWith('reports/print');
+
 const ROLES = [
   { name: 'admin', seed: 'dev-seed' },
   { name: 'member', seed: 'dev-seed=member' },
@@ -123,6 +127,10 @@ async function main(): Promise<void> {
     for (const role of ROLES) {
       const ctx = await browser.newContext({ viewport: { width: VIEWPORTS[0].width, height: VIEWPORTS[0].height } });
       const page = await ctx.newPage();
+      // the print view opens the print dialog once after rendering: never in the screenshot run
+      await page.addInitScript(() => {
+        window.print = () => undefined;
+      });
       page.setDefaultTimeout(90_000);
       page.on('pageerror', (e) => errors.push(`[${role.name}] page error: ${String(e)}`));
       page.on('requestfailed', (r) => errors.push(`[${role.name}] request failed: ${r.url()}`));
@@ -158,6 +166,33 @@ async function main(): Promise<void> {
           await page.setViewportSize({ width: vp.width, height: vp.height });
           saved.push(file);
         }
+      }
+      // the printable report at A4 width: as on screen and as printed (print media, light palette)
+      for (const route of routes.filter(isPrintRoute)) {
+        await page.setViewportSize({ width: A4.width, height: A4.height });
+        await page.evaluate((r) => {
+          location.hash = '#/' + r;
+        }, route);
+        for (const media of ['screen', 'print'] as const) {
+          await page.emulateMedia({ media });
+          await settle(page);
+          const label = `${route} ${A4.name}-${media} ${role.name}`;
+          await checkNoOverflow(page, label);
+          const file = `${OUT}/${route.replace(/[^A-Za-z0-9_-]+/g, '-')}-${A4.name}${media === 'print' ? '-print' : ''}-${role.name}.png`;
+          const h = await page.evaluate(() => document.documentElement.scrollHeight);
+          if (h > A4.height) {
+            await page.setViewportSize({ width: A4.width, height: h });
+            await settle(page);
+          }
+          await page.screenshot({ path: file, animations: 'disabled' });
+          await page.setViewportSize({ width: A4.width, height: A4.height });
+          saved.push(file);
+        }
+        // the same page as a PDF file (what "Save as PDF" produces), for a look at the page breaks
+        const pdf = `${OUT}/${route.replace(/[^A-Za-z0-9_-]+/g, '-')}-${role.name}.pdf`;
+        await page.pdf({ path: pdf, format: 'A4', preferCSSPageSize: true, printBackground: true });
+        saved.push(pdf);
+        await page.emulateMedia({ media: 'screen' });
       }
       await ctx.close();
     }

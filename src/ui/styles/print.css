@@ -1,0 +1,31 @@
+/* Printing / "Save as PDF". Only system fonts (no web fonts); always the light palette on white paper. */
+@page { size: A4; margin: 12mm; }
+
+@media print {
+  :root, :root[data-theme='dark'] {
+    --navy: #173f75; --blue: #3478bd; --ink: #1d3049; --muted: #5b6b80; --line: #e7ecf2; --bg: #ffffff; --card: #ffffff;
+    --green: #15966c; --coral: #d4685a; --gold: #c99a2e; --purple: #7a5cc7;
+    --green-text: #0c6e4f; --coral-text: #a8423a; --gold-text: #7f5c10; --blue-text: #245b96; --purple-text: #5d43a6;
+    --fg: var(--ink); --shadow: none;
+    color-scheme: light;
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+  }
+  html, body { background: #fff !important; color: var(--ink); }
+  * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  a { color: inherit; text-decoration: none; }
+
+  /* never printed: on-screen controls, notices and the app frame */
+  .no-print, .notice, .sidebar, .topbar, .tabbar, .skip-link { display: none !important; }
+  .shell, .shell-body, .shell-main { display: block !important; margin: 0 !important; padding: 0 !important; }
+
+  .rp { min-height: 0; padding: 0; background: #fff; }
+  .rp-sheet { max-width: none; gap: 16px; padding: 0; border-radius: 0; box-shadow: none; }
+  .rp-meta { grid-template-columns: repeat(4, minmax(0, 1fr)) !important; }
+  .rp .rep-stats { grid-template-columns: repeat(5, minmax(0, 1fr)) !important; }
+  .rp .rep-stats > div { grid-column: auto !important; }
+  .rp-two { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) !important; }
+  .rp-cat-body { grid-template-columns: minmax(0, 2fr) minmax(0, 3fr) !important; }
+  .rp-head, .rp-sec, .rep-stats, .k-stat, .c-chart, .rp-table tr { break-inside: avoid; page-break-inside: avoid; }
+  .rp-sec h2 { break-after: avoid; page-break-after: avoid; }
+  .k-card { box-shadow: none !important; border: 1px solid var(--line); break-inside: avoid; }
+}

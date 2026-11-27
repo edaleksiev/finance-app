@@ -18,3 +18,6 @@ export function downloadBlob(blob: Blob, filename: string): void {
 
 export const backupName = (kind: 'readable' | 'encrypted' | 'excel', date = todayISO()): string =>
   kind === 'readable' ? `finance-backup-${date}.json` : kind === 'encrypted' ? `finance-backup-${date}.enc.json` : `finance-${date}.xlsx`;
+
+/** Excel file of a report range. */
+export const reportName = (from: string, to: string): string => `finance-report-${from}_${to}.xlsx`;

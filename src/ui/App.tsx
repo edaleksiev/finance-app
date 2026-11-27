@@ -22,6 +22,8 @@ import { Recurring } from './screens/Recurring';
 import { Setup } from './screens/Setup';
 import { Transactions } from './screens/Transactions';
 import { Calendar } from './screens/Calendar';
+import { Reports } from './screens/Reports';
+import { ReportPrint } from './screens/ReportPrint';
 
 const OPEN = new Set(['lock', 'setup', 'join']);
 
@@ -53,11 +55,6 @@ function MorePage() {
       <SpaceChooser phone={bp === 'phone'} choice={choice} engine={nav.ctx.engine} onClose={() => setChoice(null)} />
     </>
   );
-}
-
-/** Pages of later tasks: an empty state until they land. */
-function Soon(p: { icon: 'reports' }) {
-  return <Empty icon={p.icon} text={t('nav.soon')} />;
 }
 
 export function App() {
@@ -104,9 +101,9 @@ export function App() {
   else if (route.name === 'dashboard' && !route.params.spaceId) body = <Dashboard />;
   else if (route.name === 'transactions') body = scopeIds.length > 0 ? <Transactions key={scopeIds.join(',')} /> : <Empty icon="transactions" text={t('home.noSpaces')} />;
   else if (route.name === 'calendar') body = scopeIds.length > 0 ? <Calendar key={scopeIds.join(',')} /> : <Empty icon="calendar" text={t('home.noSpaces')} />;
-  else if (route.name === 'reports') body = <Soon icon="reports" />;
+  else if (route.name === 'reports') body = scopeIds.length > 0 ? <Reports key={scopeIds.join(',')} /> : <Empty icon="reports" text={t('home.noSpaces')} />;
   else if (route.name === 'reportsPrint') {
-    body = <Soon icon="reports" />;
+    body = scopeIds.length > 0 ? <ReportPrint key={scopeIds.join(',')} /> : <Empty icon="reports" text={t('home.noSpaces')} />;
     shell = false; // print layout: no navigation around it
   } else if (route.name === 'more') body = <MorePage />;
   else if (route.name === 'categories' && spaceOk) body = <Categories key={route.params.spaceId} spaceId={route.params.spaceId} />;

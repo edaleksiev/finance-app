@@ -104,6 +104,7 @@
 /* below 900px a table becomes one card per row: header text as a label in front of each value */
 @media (max-width: 899.98px) {
   .k-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  .k-table thead th { display: block; width: 1px; height: 1px; padding: 0; overflow: hidden; } /* hidden headers must not stretch past the card */
   .k-table, .k-table tbody, .k-table tr, .k-table td { display: block; width: 100%; }
   .k-table tr { padding: 8px 0; border-bottom: 1px solid var(--line); }
   .k-table td { display: flex; justify-content: space-between; gap: 12px; padding: 4px 0; border: 0; text-align: right; overflow-wrap: anywhere; }
@@ -114,3 +115,13 @@
 .c-legend-inline { flex-wrap: wrap; row-gap: 4px; }
 .c-legend .vl { white-space: nowrap; font-variant-numeric: tabular-nums; }
 .k-stat-value { overflow-wrap: anywhere; }
+
+/* two-series line chart (year over year): A solid blue, B dashed gold */
+.c-ln { stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.c-ln.a { stroke: var(--blue); }
+.c-ln.b { stroke: var(--gold); stroke-dasharray: 5 4; }
+.c-pt { stroke: var(--card); stroke-width: 1.5; }
+.c-pt.a { fill: var(--blue); }
+.c-pt.b { fill: var(--gold); }
+.c-swatch { display: inline-block; width: 18px; height: 0; border-top: 2.5px solid var(--blue); }
+.c-swatch.b { border-top: 2.5px dashed var(--gold); }

@@ -7,6 +7,7 @@ import './styles/base.css';
 import './styles/kit.css';
 import './styles/shell.css';
 import './styles/screens.css';
+import './styles/print.css';
 
 void initTheme();
 render(<App />, document.getElementById('app')!);
