@@ -335,4 +335,58 @@ describe('Transactions layout and form', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Add transaction' }));
     expect(location.hash).toBe('#/transactions?add=1');
   });
+
+  it('closing a dialog opened from the row menu returns focus to that row\'s menu button', async () => {
+    width(1440);
+    const { engine } = setup();
+    view(engine);
+    const trigger = within(screen.getByTestId('tx-t2')).getByRole('button', { name: 'More actions' });
+    fireEvent.click(trigger);
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Edit' }));
+    const dlg = screen.getByRole('dialog', { name: 'Edit transaction' });
+    fireEvent.click(within(dlg).getByRole('button', { name: 'Close' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(document.activeElement).toBe(trigger);
+    fireEvent.click(trigger);
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Delete' }));
+    fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(document.activeElement).toBe(trigger);
+  });
+});
+
+describe('Transactions polish', () => {
+  it('summary lists the base currency first, then the others alphabetically, never by amount', () => {
+    const { engine } = fakeEngine({
+      s1: [
+        metaEv({ id: 's1', name: 'Space 1', currencies: ['EUR', 'TRY', 'USD'], baseCurrency: 'EUR', periodStartDay: 1, members }),
+        put('tx', 'a', { kind: 'expense', date: '2026-11-02', amount: 900000, currency: 'TRY', enteredBy: 'u1' }),
+        put('tx', 'b', { kind: 'expense', date: '2026-11-02', amount: 500000, currency: 'USD', enteredBy: 'u1' }),
+        put('tx', 'c', { kind: 'expense', date: '2026-11-02', amount: 100, currency: 'EUR', enteredBy: 'u1' }),
+      ],
+    });
+    view(engine);
+    const vals = [...screen.getByTestId('sum-expense').querySelectorAll('.k-stat-value')].map((v) => v.textContent);
+    expect(vals.map((v) => (v!.includes('€') ? 'EUR' : v!.includes('USD') ? 'USD' : 'TRY'))).toEqual(['EUR', 'TRY', 'USD']);
+  });
+
+  it('phone cards: no separator character can start a wrapped meta line', () => {
+    const { engine } = multi();
+    view(engine, session(['s1', 's2']));
+    const meta = within(screen.getByTestId('tx-e1')).getByText('Space 2').parentElement!;
+    expect(meta.textContent).not.toContain('·');
+    expect(within(screen.getByTestId('tx-e1')).getByText('Space 2').classList.contains('txp-chip')).toBe(true);
+  });
+
+  it('?date= and ?category= apply again when the hash changes on the open page', async () => {
+    const { engine } = setup();
+    view(engine);
+    expect(screen.getAllByTestId(/^tx-/).length).toBe(4);
+    location.hash = '#/transactions?date=2026-11-05';
+    await waitFor(() => expect(screen.getAllByTestId(/^tx-/).map((r) => r.dataset.testid).sort()).toEqual(['tx-t2', 'tx-t3']));
+    location.hash = '#/transactions?category=c1';
+    await waitFor(() => expect(screen.getAllByTestId(/^tx-/).map((r) => r.dataset.testid)).toEqual(['tx-t1']));
+    location.hash = '#/transactions?date=2026-11-08';
+    await waitFor(() => expect(screen.getAllByTestId(/^tx-/).map((r) => r.dataset.testid)).toEqual(['tx-t4']));
+  });
 });

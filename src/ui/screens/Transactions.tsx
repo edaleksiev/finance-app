@@ -106,7 +106,9 @@ function RowMenu(p: { onEdit: () => void; onDelete: () => void }) {
     box.current?.querySelector<HTMLElement>('[role=menuitem]')?.focus();
     return () => document.removeEventListener('pointerdown', on);
   }, [open]);
+  // focus goes back to the trigger first, so the dialog opened from here returns focus to it when it closes
   const pick = (fn: () => void) => {
+    box.current?.querySelector<HTMLElement>('button')?.focus();
     setOpen(false);
     fn();
   };
@@ -160,6 +162,13 @@ export function Transactions(p: ScreenCtx) {
   const [bulkCat, setBulkCat] = useState('');
   const [bulkErr, setBulkErr] = useState(false);
   const bulkBusy = useRef(false);
+  // links into an open page (calendar day, category) change only the hash: apply them again
+  useEffect(() => {
+    setRange(qDate ? { from: qDate, to: qDate } : null);
+  }, [qDate]);
+  useEffect(() => {
+    setFCat(route.query.category ?? '');
+  }, [route.query.category]);
   useEffect(() => {
     setPicked(new Map());
     setBulkErr(false);
@@ -211,8 +220,9 @@ export function Transactions(p: ScreenCtx) {
     }
   }
   const baseCur = stateOf(shownSpaces[0] ?? '').meta?.baseCurrency ?? 'EUR';
+  // the scope's base currency first, then the others alphabetically (never ordered by amount)
   const lines = (m: Sums) => {
-    const e = Object.entries(m).sort((a, b) => b[1] - a[1]);
+    const e = Object.entries(m).sort(([a], [b]) => (a === baseCur ? -1 : b === baseCur ? 1 : a.localeCompare(b)));
     return e.length === 0 ? [fmt(0, baseCur)] : e.map(([c, v]) => fmt(v, c));
   };
 
@@ -254,6 +264,7 @@ export function Transactions(p: ScreenCtx) {
   const openAdd = () => {
     const qs = new URLSearchParams({ add: '1' });
     if (route.query.category) qs.set('category', route.query.category);
+    if (route.query.date) qs.set('date', route.query.date);
     go('/transactions?' + qs.toString());
   };
   const closeAdd = () => {
@@ -420,7 +431,7 @@ export function Transactions(p: ScreenCtx) {
                       <span class="txp-title">{titleOf(r)}</span>
                       <span class="txp-meta">
                         <span>{sub ?? (r.kind === 'expense' || r.kind === 'income' ? catLabel(r) : kindLabel(r))}</span>
-                        {multi ? <span>{nameOf(r.spaceId)}</span> : null}
+                        {multi ? <span class="txp-chip">{nameOf(r.spaceId)}</span> : null}
                         <span class="by">{t('tx.enteredBy', { name: memberName(r.enteredBy) })}</span>
                       </span>
                     </span>

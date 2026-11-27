@@ -20,6 +20,7 @@ function unlockScroll(): void {
 /** Shared behaviour of Modal and Sheet: focus in/out, Esc, Tab trap, backdrop click, body scroll lock. */
 export function Overlay(p: { open: boolean; title: string; onClose: () => void; kind: 'modal' | 'sheet'; class?: string; children?: ComponentChildren }) {
   const panel = useRef<HTMLDivElement>(null);
+  const backdrop = useRef<HTMLDivElement>(null);
   const downOnBackdrop = useRef(false);
   const onClose = useRef(p.onClose);
   onClose.current = p.onClose;
@@ -39,6 +40,25 @@ export function Overlay(p: { open: boolean; title: string; onClose: () => void; 
       prev?.focus?.();
     };
   }, [p.open]);
+
+  // Sheet + on-screen keyboard: follow the visual viewport, so the sheet (and its sticky footer) sits above the
+  // keyboard. Without visualViewport the CSS fallback (90dvh, anchored to the bottom) applies.
+  useEffect(() => {
+    const vv = window.visualViewport;
+    const bd = backdrop.current;
+    if (!p.open || p.kind !== 'sheet' || !vv || !bd) return;
+    const sync = () => {
+      bd.style.setProperty('--vv-h', `${Math.round(vv.height)}px`);
+      bd.style.setProperty('--vv-bottom', `${Math.max(0, Math.round(window.innerHeight - vv.height - vv.offsetTop))}px`);
+    };
+    sync();
+    vv.addEventListener('resize', sync);
+    vv.addEventListener('scroll', sync);
+    return () => {
+      vv.removeEventListener('resize', sync);
+      vv.removeEventListener('scroll', sync);
+    };
+  }, [p.open, p.kind]);
 
   if (!p.open) return null;
 
@@ -67,7 +87,7 @@ export function Overlay(p: { open: boolean; title: string; onClose: () => void; 
   };
 
   return (
-    <div class={`k-backdrop k-backdrop-${p.kind}`} onPointerDown={(e) => {
+    <div ref={backdrop} class={`k-backdrop k-backdrop-${p.kind}`} onPointerDown={(e) => {
         downOnBackdrop.current = e.target === e.currentTarget;
       }}
       onClick={(e) => {

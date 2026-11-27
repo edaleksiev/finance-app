@@ -127,6 +127,46 @@ describe('Sheet', () => {
   });
 });
 
+describe('Sheet and the on-screen keyboard', () => {
+  it('follows window.visualViewport while open and stops listening when closed', () => {
+    const vv = Object.assign(new EventTarget(), { height: 844, offsetTop: 0 });
+    const add = vi.spyOn(vv, 'addEventListener');
+    const remove = vi.spyOn(vv, 'removeEventListener');
+    Object.defineProperty(window, 'visualViewport', { value: vv, configurable: true });
+    Object.defineProperty(window, 'innerHeight', { value: 844, configurable: true });
+    try {
+      const { container, rerender } = render(<Sheet open title="S" onClose={() => {}}><button>x</button></Sheet>);
+      const bd = container.querySelector<HTMLElement>('.k-backdrop')!;
+      expect(bd.style.getPropertyValue('--vv-h')).toBe('844px');
+      expect(bd.style.getPropertyValue('--vv-bottom')).toBe('0px');
+      vv.height = 500; // keyboard up
+      vv.dispatchEvent(new Event('resize'));
+      expect(bd.style.getPropertyValue('--vv-h')).toBe('500px');
+      expect(bd.style.getPropertyValue('--vv-bottom')).toBe('344px');
+      vv.offsetTop = 40; // page scrolled under the keyboard
+      vv.dispatchEvent(new Event('scroll'));
+      expect(bd.style.getPropertyValue('--vv-bottom')).toBe('304px');
+      expect(add.mock.calls.map((c) => c[0]).sort()).toEqual(['resize', 'scroll']);
+      rerender(<Sheet open={false} title="S" onClose={() => {}}><button>x</button></Sheet>);
+      expect(remove.mock.calls.map((c) => c[0]).sort()).toEqual(['resize', 'scroll']);
+    } finally {
+      Object.defineProperty(window, 'visualViewport', { value: undefined, configurable: true });
+    }
+  });
+
+  it('a Modal does not touch it; without visualViewport the CSS fallback applies', () => {
+    Object.defineProperty(window, 'visualViewport', { value: undefined, configurable: true });
+    const { container } = render(<Sheet open title="S" onClose={() => {}}>x</Sheet>);
+    expect(container.querySelector<HTMLElement>('.k-backdrop')!.style.getPropertyValue('--vv-h')).toBe('');
+    cleanup();
+    const vv = Object.assign(new EventTarget(), { height: 500, offsetTop: 0 });
+    Object.defineProperty(window, 'visualViewport', { value: vv, configurable: true });
+    const m = render(<Modal open title="M" onClose={() => {}}>x</Modal>);
+    expect(m.container.querySelector<HTMLElement>('.k-backdrop')!.style.getPropertyValue('--vv-h')).toBe('');
+    Object.defineProperty(window, 'visualViewport', { value: undefined, configurable: true });
+  });
+});
+
 describe('small parts', () => {
   it('Card, Button, Badge, Empty', () => {
     const { container } = render(

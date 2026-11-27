@@ -243,9 +243,9 @@
 .txp-sub, .txp-meta { font-size: 13px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .txp-meta { display: flex; flex-wrap: wrap; white-space: normal; }
 .txp-meta > span { min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.txp-meta > span + span::before { content: '·'; margin: 0 6px; }
+.txp-meta { column-gap: 8px; row-gap: 2px; align-items: center; }
 .txp-meta > span.by { flex-basis: 100%; }
-.txp-meta > span.by::before { content: none; }
+.txp-chip { padding: 0 8px; border-radius: 999px; font-size: 12px; line-height: 18px; background: color-mix(in srgb, var(--navy) 8%, transparent); color: var(--ink); }
 .txp-cell { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
 .txp-table .c-cat .txp-cell { color: var(--ink); }
 .txp-amt { font-weight: 700; color: var(--ink); font-variant-numeric: tabular-nums; white-space: nowrap; text-align: right; }
