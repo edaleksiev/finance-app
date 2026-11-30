@@ -311,7 +311,7 @@ describe('Dashboard: selected range, carry-over and expected left', () => {
     const line = screen.getByTestId('expected-left');
     expect(line.textContent).toContain('Expected left at period end');
     expect(line.textContent).toContain('300,00 €');
-    expect(line.querySelector('[title]')!.getAttribute('title')).toBe('Current balance minus unpaid fixed payments and installments due this period');
+    expect(line.querySelector('button')!.getAttribute('aria-label')).toBe('Current balance minus unpaid fixed payments and installments due this period');
   });
 
   it('expected left below zero is shown in coral', () => {
@@ -414,5 +414,23 @@ describe('Categories', () => {
     render(<TxForm spaceId="s1" engine={engine} session={s} />);
     expect(screen.queryByRole('button', { name: /Food/ })).toBeNull();
     expect(screen.getByRole('button', { name: /Transport/ })).toBeTruthy();
+  });
+});
+
+describe('Expected-left info', () => {
+  it('is a focusable button that toggles a visible explanation', () => {
+    const { engine } = family();
+    dash(engine);
+    const btn = screen.getByRole('button', { name: /Current balance minus unpaid fixed/ });
+    expect(btn.getAttribute('aria-expanded')).toBe('false');
+    const id = btn.getAttribute('aria-controls')!;
+    expect(id).toBeTruthy();
+    expect(document.getElementById(id)).toBeNull();
+    fireEvent.click(btn);
+    expect(btn.getAttribute('aria-expanded')).toBe('true');
+    expect(document.getElementById(id)!.textContent).toContain('Current balance minus unpaid fixed payments');
+    fireEvent.click(btn);
+    expect(btn.getAttribute('aria-expanded')).toBe('false');
+    expect(document.getElementById(id)).toBeNull();
   });
 });

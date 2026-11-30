@@ -329,6 +329,13 @@ async function main(): Promise<void> {
             await page.getByRole('dialog', { name: 'Add transaction' }).waitFor();
           }, esc);
         }
+        for (const vp of ['desktop', 'iphone']) {
+          await open(vp, '#/transactions?add=1', 'txform-income', async () => {
+            const dlg = page.getByRole('dialog', { name: 'Add transaction' });
+            await dlg.waitFor();
+            await dlg.getByRole('tab', { name: 'Income' }).click();
+          }, esc);
+        }
         await open('tablet-narrow', '#/transactions', 'row-menu', async () => {
           await page.getByRole('button', { name: 'More actions' }).first().click();
           await page.getByRole('menu').waitFor();

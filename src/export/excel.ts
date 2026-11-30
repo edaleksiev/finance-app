@@ -32,7 +32,7 @@ function buildSheets(state: SpaceState, periods: Period[], lang: Lang, range?: {
     for (const x of Object.values(state.tx)) {
       rows.push({
         date: x.date,
-        row: [x.date, x.kind === 'income' ? t('tx.type.income') : t('tx.type.expense'), catName(x.categoryId), x.note ?? '', major(x.kind === 'income' ? x.amount : -x.amount), x.currency, name(x.enteredBy)],
+        row: [x.date, x.kind === 'income' ? t('tx.type.income') : t('tx.type.expense'), x.kind === 'income' && !x.categoryId ? t('tx.type.income') : catName(x.categoryId), x.note ?? '', major(x.kind === 'income' ? x.amount : -x.amount), x.currency, name(x.enteredBy)],
       });
     }
     for (const x of Object.values(state.transfer)) {

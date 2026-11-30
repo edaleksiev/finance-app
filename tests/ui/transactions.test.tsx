@@ -92,7 +92,7 @@ describe('Transactions (migrated from TxList)', () => {
     openRow('t1');
     const dlg = screen.getByRole('dialog');
     expect((within(dlg).getByRole('button', { name: 'Save changes' }) as HTMLButtonElement).disabled).toBe(true);
-    fireEvent.input(within(dlg).getAllByRole('textbox')[0], { target: { value: '12,50' } });
+    fireEvent.input(within(dlg).getAllByRole('textbox')[1], { target: { value: '12,50' } });
     fireEvent.click(within(dlg).getByRole('button', { name: 'Save changes' }));
     await waitFor(() => expect(calls.length).toBe(1));
     expect(calls[0].e).toEqual({ op: 'patch', type: 'tx', key: 't1', data: { amount: 1250 } });
@@ -132,7 +132,7 @@ describe('Transactions robustness (migrated)', () => {
     view(engine);
     openRow('t1');
     const dlg = screen.getByRole('dialog');
-    fireEvent.input(within(dlg).getAllByRole('textbox')[0], { target: { value: '12,50' } });
+    fireEvent.input(within(dlg).getAllByRole('textbox')[1], { target: { value: '12,50' } });
     fireEvent.click(within(dlg).getByRole('button', { name: 'Save changes' }));
     expect(await within(dlg).findByRole('alert')).toBeTruthy();
     expect(screen.queryByRole('dialog')).toBeTruthy();
@@ -430,5 +430,52 @@ describe('Transactions: authors who are not members', () => {
     expect(screen.getByText('old')).toBeTruthy();
     location.hash = '#/transactions?p=0';
     await waitFor(() => expect(screen.queryByText('old')).toBeNull());
+  });
+});
+
+describe('Transactions: income rows and carry-over card', () => {
+  const inc = () =>
+    fakeEngine({
+      s1: [
+        metaEv({ id: 's1', name: 'Space 1', currencies: ['USD', 'EUR'], baseCurrency: 'USD', periodStartDay: 1, members }),
+        put('category', 'c1', { name: 'Food', icon: 'F', color: '#fff' }),
+        // an old income that still carries a category in storage
+        put('tx', 'old-inc', { kind: 'income', date: '2026-11-04', amount: 5000, currency: 'USD', enteredBy: 'u1', categoryId: 'c1' }),
+        put('tx', 'new-inc', { kind: 'income', date: '2026-11-06', amount: 7000, currency: 'USD', enteredBy: 'u1' }),
+        // before the period: USD +100,00 -30,00 = 70,00 ; EUR -20,00
+        put('tx', 'p1', { kind: 'income', date: '2026-10-10', amount: 10000, currency: 'USD', enteredBy: 'u1' }),
+        tx('p2', '2026-10-12', 3000),
+        put('tx', 'p3', { kind: 'expense', date: '2026-10-15', amount: 2000, currency: 'EUR', enteredBy: 'u1' }),
+      ],
+    });
+
+  it('all income rows show the income icon and label, whatever the stored category', () => {
+    const { engine } = inc();
+    view(engine);
+    for (const id of ['old-inc', 'new-inc']) {
+      const row = screen.getByTestId(`tx-${id}`);
+      expect(row.querySelector('.txp-icon.k-income')).toBeTruthy();
+      expect(row.querySelector('.txp-emoji')).toBeNull();
+      expect(row.textContent).toContain('Income');
+      expect(row.textContent).not.toContain('Food');
+      expect(row.textContent).not.toContain('Uncategorized');
+    }
+  });
+
+  it('carry-over card: signed balance at the day before the range, per currency, base first', () => {
+    const { engine } = inc();
+    view(engine);
+    const card = screen.getByTestId('sum-carry');
+    expect(card.textContent).toContain('From previous period');
+    const lines = [...card.querySelectorAll('.k-stat-value')].map((e) => e.textContent);
+    expect(lines).toEqual(['+70,00 USD', '-20,00 €']);
+  });
+
+  it('carry-over follows the selected range', () => {
+    const { engine } = inc();
+    view(engine);
+    fireEvent.click(screen.getByLabelText('Previous period'));
+    const lines = [...screen.getByTestId('sum-carry').querySelectorAll('.k-stat-value')].map((e) => e.textContent);
+    expect(lines).toEqual(['0,00 USD', '0,00 €']);
   });
 });

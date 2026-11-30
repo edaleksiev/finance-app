@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { formatAmount, type Currency, type Minor, type NumberFormat } from '../../core/money';
+import { carryOver } from '../../domain/outlook';
 import type { Category, ID, SpaceState } from '../../domain/types';
 import { t } from '../../i18n';
 import { useRangeState } from '../components/PeriodControl';
@@ -197,7 +198,7 @@ export function Transactions(p: ScreenCtx) {
   for (const s of states.values()) for (const m of s.meta?.members ?? []) if (!members.has(m.userId)) members.set(m.userId, m.displayName);
   const memberName = (id: ID) => personName(members.get(id));
   const visibleTo = (spaceId: ID) => (stateOf(spaceId).meta?.members ?? []).map((m) => m.displayName).join(', ');
-  const catOf = (r: Row): Category | undefined => (r.categoryId ? stateOf(r.spaceId).category[r.categoryId] : undefined);
+  const catOf = (r: Row): Category | undefined => (r.kind !== 'income' && r.categoryId ? stateOf(r.spaceId).category[r.categoryId] : undefined);
   const catsOf = (id: ID) => Object.values(stateOf(id).category).filter((c) => !c.archived);
 
   // ---- summary of the filtered rows, per currency
@@ -221,6 +222,13 @@ export function Transactions(p: ScreenCtx) {
   const lines = (m: Sums) => {
     const e = Object.entries(m).sort(([a], [b]) => (a === baseCur ? -1 : b === baseCur ? 1 : a.localeCompare(b)));
     return e.length === 0 ? [fmt(0, baseCur)] : e.map(([c, v]) => fmt(v, c));
+  };
+
+  // balance at the day before the range starts (signed, per currency), for the shown spaces; open start = nothing before
+  const carry: Sums = from ? { ...carryOver(shownSpaces.map((id) => ({ id, state: stateOf(id) })), from) } : {};
+  const carryLines = () => {
+    const e = Object.entries(carry).sort(([a], [b]) => (a === baseCur ? -1 : b === baseCur ? 1 : a.localeCompare(b)));
+    return e.length === 0 ? [fmt(0, baseCur)] : e.map(([c, v]) => (v > 0 ? '+' : '') + fmt(v, c));
   };
 
   // ---- selection (bulk recategorize): items of one space at a time
@@ -277,6 +285,7 @@ export function Transactions(p: ScreenCtx) {
   const catLabel = (r: Row) => {
     if (r.kind === 'transfer' || r.kind === 'exchange') return '—';
     const c = catOf(r);
+    if (r.kind === 'income') return t('tx.type.income');
     return c ? c.name : t('tx.uncategorized');
   };
   const titleOf = (r: Row) => {
@@ -425,6 +434,7 @@ export function Transactions(p: ScreenCtx) {
       </div>
 
       <div class="dash-stats txp-sums" data-testid="sums">
+        <SumCard testId="sum-carry" label={t('dash.carryOver')} hint={t('tx.sum.carryHint')} tone="blue" icon="transfer" lines={carryLines()} />
         <SumCard testId="sum-income" label={t('tx.sum.income')} hint={t('tx.sum.filterHint')} tone="green" icon="income" lines={lines(income)} />
         <SumCard testId="sum-expense" label={t('tx.sum.expense')} hint={t('tx.sum.filterHint')} tone="coral" icon="expense" lines={lines(expense)} />
         <SumCard testId="sum-transfer" label={t('tx.sum.transfers')} hint={t('tx.sum.filterHint')} tone="blue" icon="transfer" lines={lines(transfers)} />

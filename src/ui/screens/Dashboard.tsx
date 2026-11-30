@@ -50,6 +50,7 @@ export function Dashboard(p: ScreenCtx) {
   const sel = useRangeState({ startDay });
   const inflight = useRef(false);
   const [busy, setBusy] = useState('');
+  const [infoOpen, setInfoOpen] = useState(false);
   const [err, setErr] = useState(false);
   if (!ctx) return null;
   const { engine, session, numberFormat } = ctx;
@@ -174,10 +175,22 @@ export function Dashboard(p: ScreenCtx) {
           {expected !== null ? (
             <p class="dash-hero-note" data-testid="expected-left">
               {t('dash.forecast')}
-              <span class="dash-info" role="img" title={t('dash.forecastInfo')} aria-label={t('dash.forecastInfo')}>
+              <button
+                type="button"
+                class="dash-info"
+                aria-label={t('dash.forecastInfo')}
+                aria-expanded={infoOpen}
+                aria-controls="dash-forecast-info"
+                onClick={() => setInfoOpen((v) => !v)}
+              >
                 <Icon name="info" size={15} />
-              </span>
+              </button>
               : <strong class={expected < 0 ? 'neg' : undefined}>{fmt(expected, cur)}</strong>
+            </p>
+          ) : null}
+          {expected !== null && infoOpen ? (
+            <p class="dash-hero-info" id="dash-forecast-info">
+              {t('dash.forecastInfo')}
             </p>
           ) : null}
         </div>
@@ -375,8 +388,8 @@ export function Dashboard(p: ScreenCtx) {
 
 function RecentRow(p: { tx: Tx; state: SpaceState; space: string | null; amount: string }) {
   const { tx } = p;
-  const cat = tx.categoryId ? p.state.category[tx.categoryId] : undefined;
   const income = tx.kind === 'income';
+  const cat = !income && tx.categoryId ? p.state.category[tx.categoryId] : undefined;
   const catName = cat?.name ?? (income ? t('tx.type.income') : t('tx.uncategorized'));
   const title = tx.note?.trim() || catName;
   const date = dayMonth(tx.date);

@@ -78,7 +78,7 @@ function CategoryGrid(p: { cats: Category[]; value: ID | ''; onChange: (id: ID |
 
 function DateNote(p: { date: string; onDate: (v: string) => void; note: string; onNote: (v: string) => void }) {
   return (
-    <div class="txf-pair">
+    <div class="txf-datenote">
       <div class="field txf-field">
         <label>
           <span>{t('add.date')}</span>
@@ -173,7 +173,7 @@ export function TxForm(p: ScreenCtx & { spaceId?: ID; initialDate?: string }) {
       if (mode === 'expense' || mode === 'income') {
         await engine.record(sid, {
           op: 'put', type: 'tx', key: newId(),
-          data: { kind: mode, date, amount: minor, currency: cur, ...(categoryId ? { categoryId } : {}), ...noteVal, enteredBy: session.userId },
+          data: { kind: mode, date, amount: minor, currency: cur, ...(mode === 'expense' && categoryId ? { categoryId } : {}), ...noteVal, enteredBy: session.userId },
         });
       } else if (mode === 'debt' && debt) {
         await engine.record(sid, {
@@ -227,7 +227,7 @@ export function TxForm(p: ScreenCtx & { spaceId?: ID; initialDate?: string }) {
     }
   };
 
-  const showCats = mode === 'expense' || mode === 'income' || mode === 'debt';
+  const showCats = mode === 'expense' || mode === 'debt';
   const nameOf = (id: ID) => spaceName(engine.state(id), id);
   const showSpace = options.length > 1;
   const showTarget = mode === 'transfer' && targets.length > 0;
@@ -244,43 +244,21 @@ export function TxForm(p: ScreenCtx & { spaceId?: ID; initialDate?: string }) {
         ))}
       </div>
 
-      {showSpace || showTarget ? (
-        <div class="txf-pair">
-          {showSpace ? (
-            <SpacePicker
-              value={sid}
-              options={options.map((id) => ({ id, name: nameOf(id) }))}
-              onChange={(id) => {
-                setSpaceId(id);
-                setCategoryId('');
-                setCurrency('');
-                setDebtId('');
-                setStatus('');
-              }}
-            />
-          ) : null}
-          {showTarget ? <SpacePicker label={t('add.targetSpace')} value={tgt} options={targets.map((id) => ({ id, name: nameOf(id) }))} onChange={setTarget} /> : null}
-        </div>
+      {showSpace ? (
+        <SpacePicker
+          value={sid}
+          options={options.map((id) => ({ id, name: nameOf(id) }))}
+          onChange={(id) => {
+            setSpaceId(id);
+            setCategoryId('');
+            setCurrency('');
+            setDebtId('');
+            setStatus('');
+          }}
+        />
       ) : null}
 
-      {mode === 'exchange' && currencies.length < 2 ? <p class="note">{t('add.needTwoCurrencies')}</p> : null}
-      {mode === 'transfer' && targets.length === 0 ? <p class="note">{t('add.noTarget')}</p> : null}
-      {mode === 'debt' && openDebts.length === 0 ? <p class="note">{t('add.debt.none')}</p> : null}
-
-      {mode === 'debt' && openDebts.length > 0 ? (
-        <div class="field txf-field">
-          <label>
-            <span>{t('add.debt.choose')}</span>
-            <select value={debt?.id} onChange={(e) => prefillDebt(e.currentTarget.value)}>
-              {openDebts.map((d) => (
-                <option key={d.id} value={d.id}>
-                  {d.name}
-                </option>
-              ))}
-            </select>
-          </label>
-        </div>
-      ) : null}
+      <DateNote date={date} onDate={setDate} note={note} onNote={setNote} />
 
       <div class="txf-amount">
         <AmountInput big autofocus label={mode === 'exchange' ? t('add.fromAmount') : t('add.amount')} value={amount} onInput={setAmount} currency={mode === 'debt' ? debt?.currency : cur} format={numberFormat} />
@@ -301,9 +279,27 @@ export function TxForm(p: ScreenCtx & { spaceId?: ID; initialDate?: string }) {
         </>
       ) : null}
 
-      {showCats ? <CategoryGrid cats={cats} value={categoryId} onChange={setCategoryId} /> : null}
+      {showTarget ? <SpacePicker label={t('add.targetSpace')} value={tgt} options={targets.map((id) => ({ id, name: nameOf(id) }))} onChange={setTarget} /> : null}
+      {mode === 'exchange' && currencies.length < 2 ? <p class="note">{t('add.needTwoCurrencies')}</p> : null}
+      {mode === 'transfer' && targets.length === 0 ? <p class="note">{t('add.noTarget')}</p> : null}
+      {mode === 'debt' && openDebts.length === 0 ? <p class="note">{t('add.debt.none')}</p> : null}
 
-      <DateNote date={date} onDate={setDate} note={note} onNote={setNote} />
+      {mode === 'debt' && openDebts.length > 0 ? (
+        <div class="field txf-field">
+          <label>
+            <span>{t('add.debt.choose')}</span>
+            <select value={debt?.id} onChange={(e) => prefillDebt(e.currentTarget.value)}>
+              {openDebts.map((d) => (
+                <option key={d.id} value={d.id}>
+                  {d.name}
+                </option>
+              ))}
+            </select>
+          </label>
+        </div>
+      ) : null}
+
+      {showCats ? <CategoryGrid cats={cats} value={categoryId} onChange={setCategoryId} /> : null}
 
       <div class="txf-foot">
         <div class="txf-status">
@@ -414,11 +410,11 @@ export function TxEdit(p: {
       </p>
       {editable ? (
         <>
+          <DateNote date={date} onDate={setDate} note={note} onNote={setNote} />
           <div class="txf-amount">
             <AmountInput big label={t('add.amount')} value={amount} onInput={setAmount} />
           </div>
-          <CategoryGrid cats={cats} value={categoryId} onChange={setCategoryId} />
-          <DateNote date={date} onDate={setDate} note={note} onNote={setNote} />
+          {r.kind === 'expense' ? <CategoryGrid cats={cats} value={categoryId} onChange={setCategoryId} /> : null}
         </>
       ) : (
         <p class="note">{t('tx.readOnly')}</p>

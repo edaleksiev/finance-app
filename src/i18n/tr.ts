@@ -159,6 +159,7 @@ export const tr: Record<keyof typeof en, string> = {
   'tx.sum.expense': 'Gider',
   'tx.sum.transfers': 'Transferler',
   'tx.sum.count': 'İşlem',
+  'tx.sum.carryHint': 'Aralığın başladığı günden önceki bakiye',
   'tx.sum.countHint': 'Filtrelere uyan',
   'tx.sum.filterHint': 'Geçerli filtreler için',
   'tx.col.description': 'Açıklama',

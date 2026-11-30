@@ -26,14 +26,14 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-const amount = (v: string) => fireEvent.input(screen.getAllByRole('textbox')[0], { target: { value: v } });
+const amount = (v: string) => fireEvent.input(screen.getAllByRole('textbox')[1], { target: { value: v } });
 const saveBtn = () => screen.getByRole('button', { name: 'Save' }) as HTMLButtonElement;
 
 describe('TxForm (migrated from QuickAdd)', () => {
   it('saves an expense with parsed minor units', async () => {
     const { engine, calls } = fakeEngine(seed());
     render(<TxForm spaceId="s1" engine={engine} session={session(['s1', 's2', 'adm'])} />);
-    const input = screen.getAllByRole('textbox')[0] as HTMLInputElement;
+    const input = screen.getAllByRole('textbox')[1] as HTMLInputElement;
     expect(input.getAttribute('inputmode')).toBe('decimal');
     amount('23,40');
     fireEvent.click(screen.getByRole('button', { name: /Food/ }));
@@ -90,7 +90,7 @@ describe('TxForm (migrated from QuickAdd)', () => {
     render(<TxForm spaceId="s1" engine={engine} session={session(['s1'])} />);
     fireEvent.click(screen.getByRole('tab', { name: 'Exchange' }));
     amount('100');
-    fireEvent.input(screen.getAllByRole('textbox')[1], { target: { value: '92,5' } });
+    fireEvent.input(screen.getAllByRole('textbox')[2], { target: { value: '92,5' } });
     expect(screen.getByText('Rate: 0,9250')).toBeTruthy();
     fireEvent.click(saveBtn());
     await waitFor(() => expect(calls.length).toBe(1));
@@ -101,7 +101,7 @@ describe('TxForm (migrated from QuickAdd)', () => {
     const { engine, calls } = fakeEngine(seed());
     render(<TxForm spaceId="s1" engine={engine} session={session(['s1'])} />);
     fireEvent.click(screen.getByRole('tab', { name: 'Debt payment' }));
-    expect((screen.getAllByRole('textbox')[0] as HTMLInputElement).value).toBe('25,00');
+    expect((screen.getAllByRole('textbox')[1] as HTMLInputElement).value).toBe('25,00');
     fireEvent.click(saveBtn());
     await waitFor(() => expect(calls.length).toBe(1));
     expect(calls[0].e).toMatchObject({ type: 'tx', data: { kind: 'expense', amount: 2500, currency: 'USD', debtId: 'd1' } });
@@ -190,9 +190,9 @@ describe('TxForm robustness (migrated)', () => {
     const { engine } = fakeEngine(seed());
     render(<TxForm spaceId="s1" engine={engine} session={session(['s1'])} />);
     fireEvent.click(screen.getByRole('tab', { name: 'Debt payment' }));
-    expect((screen.getAllByRole('textbox')[0] as HTMLInputElement).value).toBe('25,00');
+    expect((screen.getAllByRole('textbox')[1] as HTMLInputElement).value).toBe('25,00');
     fireEvent.click(screen.getByRole('tab', { name: 'Expense' }));
-    expect((screen.getAllByRole('textbox')[0] as HTMLInputElement).value).toBe('');
+    expect((screen.getAllByRole('textbox')[1] as HTMLInputElement).value).toBe('');
   });
 });
 
@@ -242,9 +242,57 @@ describe('TxForm scope and prefill', () => {
     render(<TxForm spaceId="s1" engine={engine} session={session(['s1'])} />);
     fireEvent.click(screen.getByRole('tab', { name: 'Debt payment' }));
     // three of four paid: the last installment is the remaining 50,00
-    expect((screen.getAllByRole('textbox')[0] as HTMLInputElement).value).toBe('50,00');
+    expect((screen.getAllByRole('textbox')[1] as HTMLInputElement).value).toBe('50,00');
     fireEvent.click(saveBtn());
     await waitFor(() => expect(calls.length).toBe(1));
     expect(calls[0].e.data).toMatchObject({ debtId: 'd1', amount: 5000, recurringId: 'r1', recurringPeriod: '2026-11' });
+  });
+});
+
+describe('TxForm field order and income', () => {
+  const order = (c: Element, sels: string[]) => {
+    const els = sels.map((q) => c.querySelector(q) as Element);
+    els.forEach((e) => expect(e).toBeTruthy());
+    for (let i = 1; i < els.length; i++) expect(els[i - 1].compareDocumentPosition(els[i]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  };
+
+  it('expense: type tabs, then date and note, then amount, then the category grid', () => {
+    const { engine } = fakeEngine(seed());
+    const { container } = render(<TxForm spaceId="s1" engine={engine} session={session(['s1'])} />);
+    order(container, ['.txf-modes', 'input[type=date]', 'input[type=text]:not([inputmode])', '.txf-amount', '.txf-cats']);
+  });
+
+  it('transfer, exchange and debt payment keep date and note before the amount', () => {
+    const { engine } = fakeEngine(seed(['USD', 'EUR']));
+    const { container } = render(<TxForm spaceId="s1" engine={engine} session={session(['s1', 's2'])} />);
+    for (const name of ['Transfer', 'Exchange', 'Debt payment']) {
+      fireEvent.click(screen.getByRole('tab', { name: new RegExp(name) }));
+      order(container, ['.txf-modes', 'input[type=date]', '.txf-amount']);
+    }
+  });
+
+  it('income has no category grid and saves without a categoryId', async () => {
+    const { engine, calls } = fakeEngine(seed());
+    const { container } = render(<TxForm spaceId="s1" engine={engine} session={session(['s1'])} />);
+    fireEvent.click(screen.getByRole('tab', { name: /Income/ }));
+    expect(container.querySelector('.txf-cats')).toBeNull();
+    expect(screen.queryByRole('button', { name: /Food/ })).toBeNull();
+    order(container, ['.txf-modes', 'input[type=date]', '.txf-amount']);
+    amount('50');
+    fireEvent.click(saveBtn());
+    await waitFor(() => expect(calls.length).toBe(1));
+    expect(calls[0].e).toMatchObject({ type: 'tx', data: { kind: 'income', amount: 5000 } });
+    expect((calls[0].e as { data: Record<string, unknown> }).data).not.toHaveProperty('categoryId');
+  });
+
+  it('a category picked in expense mode is not carried into an income', async () => {
+    const { engine, calls } = fakeEngine(seed());
+    render(<TxForm spaceId="s1" engine={engine} session={session(['s1'])} />);
+    fireEvent.click(screen.getByRole('button', { name: /Food/ }));
+    fireEvent.click(screen.getByRole('tab', { name: /Income/ }));
+    amount('10');
+    fireEvent.click(saveBtn());
+    await waitFor(() => expect(calls.length).toBe(1));
+    expect((calls[0].e as { data: Record<string, unknown> }).data).not.toHaveProperty('categoryId');
   });
 });

@@ -157,6 +157,7 @@ export const en = {
   'tx.sum.expense': 'Expenses',
   'tx.sum.transfers': 'Transfers',
   'tx.sum.count': 'Transactions',
+  'tx.sum.carryHint': 'Balance before the range starts',
   'tx.sum.countHint': 'Matching the filters',
   'tx.sum.filterHint': 'For the current filters',
   'tx.col.description': 'Description',

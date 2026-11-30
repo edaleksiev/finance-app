@@ -323,6 +323,16 @@ describe('Excel export of a report', () => {
     expect(tx).toHaveLength(1 + 5 + 1); // p: 4 tx + 1 transfer in November; s: 1
   });
 
+  it('an income without a category is listed as Income, not Uncategorized', async () => {
+    const { engine } = data();
+    const range = { from: '2026-11-01', to: '2026-11-30' };
+    const blob = await exportExcelSpaces([{ name: 'Personal', state: engine.state('p') }], [{ key: 'k', start: range.from, end: range.to }], range, 'en');
+    const tx = (await readExcelFile(Buffer.from(await blob.arrayBuffer())))[1].data;
+    const incomes = tx.filter((r) => r.includes('Income'));
+    expect(incomes.length).toBeGreaterThan(0);
+    expect(incomes.every((r) => !r.includes('Uncategorized'))).toBe(true);
+  });
+
   it('an author who is not a member is written as "Others", never as a raw id (both languages)', async () => {
     const { engine } = data();
     const range = { from: '2026-11-01', to: '2026-11-30' };

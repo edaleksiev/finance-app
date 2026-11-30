@@ -38,7 +38,14 @@
 /* signed values on the dark hero: light tints of green / coral */
 .dash-hero .pos { color: #a6f2d3; }
 .dash-hero .neg { color: #ffd0c8; }
-.dash-info { display: inline-flex; margin-left: 4px; vertical-align: -3px; cursor: help; color: rgba(255, 255, 255, 0.82); }
+.dash-info {
+  display: inline-flex; align-items: center; justify-content: center; vertical-align: middle; cursor: pointer; color: rgba(255, 255, 255, 0.82);
+  /* a 44px touch target around a small icon, without growing the line */
+  box-sizing: border-box; min-width: 44px; min-height: 44px; margin: -14px -12px; padding: 0; border: 0; background: transparent;
+}
+.dash-info:hover { color: #fff; }
+.dash-info:focus-visible { outline: 2px solid #fff; outline-offset: -8px; border-radius: 50%; }
+.dash-hero-info { margin: 8px 0 0; font-size: var(--fs-14); color: rgba(255, 255, 255, 0.82); }
 .dash-hero-flows { display: flex; gap: 12px; }
 .dash-flow {
   display: flex; align-items: center; gap: 12px; min-width: 210px; padding: 14px 18px; border-radius: 14px;
@@ -216,6 +223,9 @@
 .txp-date input { width: auto; min-height: 44px; padding: 0 10px; border-radius: 10px; }
 
 .txp-sums .k-stat-value.more { font-size: var(--fs-16); margin-top: 2px; }
+/* five cards: one row on a wide screen; below that the odd last card takes the full row */
+.txp-sums { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+@media (max-width: 1099.98px) { .txp-sums { grid-template-columns: repeat(2, minmax(0, 1fr)); } .txp-sums > :last-child { grid-column: 1 / -1; } }
 
 .txp-list { container: txlist / inline-size; }
 .txp-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-bottom: 16px; }
@@ -390,6 +400,8 @@
 .txf .txf-mode:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
 
 .txf-pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; }
+.txf-datenote { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
+@media (min-width: 700px) { .txf-datenote { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 .txf-amount { display: grid; grid-template-columns: minmax(0, 1fr) minmax(96px, auto); gap: 12px; align-items: start; }
 .txf-amount > .field:only-child { grid-column: 1 / -1; }
 .txf .amount-big { min-height: 64px; font-size: 32px; font-weight: 700; letter-spacing: -0.01em; text-align: left; font-variant-numeric: tabular-nums; }

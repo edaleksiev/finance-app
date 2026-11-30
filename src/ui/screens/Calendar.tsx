@@ -357,7 +357,7 @@ export function Calendar(p: ScreenCtx) {
               ...x.due.map((it) => dueChip(it)),
               ...x.txs.map(({ spaceId, tx }) => {
                 const st = states.get(spaceId) ?? engine.state(spaceId);
-                const cat = tx.categoryId ? st.category[tx.categoryId] : undefined;
+                const cat = tx.kind !== 'income' && tx.categoryId ? st.category[tx.categoryId] : undefined;
                 const name = tx.note?.trim() || cat?.name || (tx.kind === 'income' ? t('tx.type.income') : t('tx.uncategorized'));
                 return (
                   <span key={`${spaceId}:${tx.id}`} class={`cal-chip tx ${tx.kind === 'income' ? 'in' : 'out'}`}>
@@ -472,7 +472,7 @@ export function Calendar(p: ScreenCtx) {
               <ul class="dash-list cal-list">
                 {sd.txs.map(({ spaceId, tx }) => {
                   const st = states.get(spaceId) ?? engine.state(spaceId);
-                  const cat = tx.categoryId ? st.category[tx.categoryId] : undefined;
+                  const cat = tx.kind !== 'income' && tx.categoryId ? st.category[tx.categoryId] : undefined;
                   const income = tx.kind === 'income';
                   const catName = cat?.name ?? (income ? t('tx.type.income') : t('tx.uncategorized'));
                   const title = tx.note?.trim() || catName;
