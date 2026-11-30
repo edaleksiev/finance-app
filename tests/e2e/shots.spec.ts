@@ -41,7 +41,7 @@ if (args.length === 0) args.push('dashboard');
 const routes = args.filter((r) => !r.startsWith('auth:') && !r.startsWith('ui:'));
 /**
  * `ui:invite` (admin): the invite dialog (Reset password for the seeded member) at desktop, tablet-narrow and iphone.
- * `ui:overlays` (both roles): the More sheet (iphone), the add form as a modal (desktop) and as a sheet (iphone), and a
+ * `ui:overlays` (both roles): the More sheet (iphone), the profile menu after a refresh (desktop, tablet-narrow, iphone), the add form as a modal (desktop) and as a sheet (iphone), and a
  * Transactions row menu (tablet-narrow), each checked for overflow and accessibility while open.
  */
 const uiStates = args.filter((r) => r.startsWith('ui:'));
@@ -324,6 +324,15 @@ async function main(): Promise<void> {
           await page.getByRole('navigation', { name: 'Tabs' }).getByRole('button', { name: 'More' }).click();
           await page.getByRole('dialog').waitFor();
         }, esc);
+        // the refresh button in the top bar, then the profile menu with "Last synced"
+        for (const vp of ['desktop', 'tablet-narrow', 'iphone']) {
+          await open(vp, '#/dashboard', 'profile-menu', async () => {
+            await page.getByRole('button', { name: 'Refresh' }).first().click();
+            await page.getByRole('status').filter({ hasText: /^Updated \d\d:\d\d$/ }).waitFor();
+            await page.getByRole('button', { name: 'Profile' }).click();
+            await page.getByText(/^Last synced \d\d:\d\d$/).waitFor();
+          }, esc);
+        }
         for (const vp of ['desktop', 'iphone']) {
           await open(vp, '#/transactions?add=1', 'txform', async () => {
             await page.getByRole('dialog', { name: 'Add transaction' }).waitFor();

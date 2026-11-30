@@ -4,9 +4,11 @@ import { t } from '../../i18n';
 import { useCtx, type ScreenCtx } from '../ctx';
 import { useBreakpoint, useScope, useSidebarExpanded } from '../hooks';
 import { go, useRoute } from '../router';
+import { useApp } from '../store';
 import { BottomTabs } from './BottomTabs';
 import { MoreSheet } from './MoreSheet';
 import { buildNav, type NavEntry } from './nav';
+import { PullToRefresh } from './PullToRefresh';
 import { Sidebar } from './Sidebar';
 import { SpaceChooser } from './SpaceChooser';
 import { TopBar } from './TopBar';
@@ -30,6 +32,7 @@ export function Shell(p: ScreenCtx & { title: string; actions?: ComponentChildre
   const [more, setMore] = useState(false);
   const [choice, setChoice] = useState<Choice | null>(null);
   const main = useRef<HTMLElement>(null);
+  const app = useApp();
   if (!nav) return <>{p.children}</>;
   const { ctx, route, groups } = nav;
 
@@ -53,6 +56,7 @@ export function Shell(p: ScreenCtx & { title: string; actions?: ComponentChildre
       <div class="shell-body">
         <TopBar title={p.title} actions={p.actions} bp={bp} expanded={railOpen} onToggle={() => setRailOpen(!railOpen)} session={ctx.session} engine={ctx.engine} />
         <main class="shell-main" id="main" tabIndex={-1} ref={main}>{p.children}</main>
+        {bp !== 'desktop' ? <PullToRefresh target={main} engine={ctx.engine} busy={!!app.refreshing} /> : null}
       </div>
       {bp === 'phone' ? (
         <BottomTabs groups={groups} moreOpen={more} moreCurrent={route.name === 'more'} onAdd={add} onMore={() => setMore(true)} onChoose={setChoice} />

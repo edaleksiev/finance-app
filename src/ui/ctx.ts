@@ -12,7 +12,7 @@ export interface ScreenSession {
   keyring: { spaceIds(): ID[] };
   keyFile: { adminSpaceId?: ID };
 }
-export type ScreenEngine = Pick<SyncEngine, 'record' | 'state' | 'subscribe'>;
+export type ScreenEngine = Pick<SyncEngine, 'record' | 'state' | 'subscribe'> & Partial<Pick<SyncEngine, 'syncOnce' | 'status'>>;
 export interface ScreenCtx {
   engine?: ScreenEngine;
   session?: ScreenSession;

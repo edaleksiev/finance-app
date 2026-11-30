@@ -5,13 +5,37 @@ import { LangSwitch } from '../components/bits';
 import type { ScreenEngine, ScreenSession } from '../ctx';
 import { useNow, type Breakpoint } from '../hooks';
 import { Icon } from '../icons';
-import { changeLang, lock, useApp } from '../store';
+import { formatClock } from '../format';
+import { changeLang, lock, refresh, useApp } from '../store';
 import { ScopePicker } from './ScopePicker';
 import { SIDEBAR_ID } from './Sidebar';
 
 export function initials(name: string): string {
   const parts = name.trim().split(/\s+/).filter(Boolean);
   return ((parts[0]?.[0] ?? '') + (parts.length > 1 ? parts[parts.length - 1][0] : '')).toUpperCase() || '?';
+}
+
+/** Last sync time as text, or "not synced yet". */
+export function lastSyncedText(at: number | undefined): string {
+  return at === undefined ? t('sync.never') : t('sync.last', { time: formatClock(at) });
+}
+
+/** Refresh button plus the polite live region with its outcome ("Updated hh:mm" or the error text). */
+function RefreshControl(p: { engine: ScreenEngine }) {
+  const app = useApp();
+  const busy = !!app.refreshing;
+  const m = app.refreshMsg;
+  const text = busy ? t('sync.refreshing') : m ? (m.ok ? t('sync.updated', { time: formatClock(m.at) }) : t(m.key)) : '';
+  return (
+    <div class="tb-refresh">
+      <span class={`tb-sync${m && !m.ok && !busy ? ' err' : ''}`} role="status" aria-live="polite">
+        {text}
+      </span>
+      <button type="button" class={`k-icon-btn tb-refresh-btn${busy ? ' spinning' : ''}`} aria-label={t('sync.refresh')} aria-busy={busy} onClick={() => void refresh(p.engine)}>
+        <Icon name="refresh" />
+      </button>
+    </div>
+  );
 }
 
 function ProfileMenu(p: { name: string }) {
@@ -54,6 +78,7 @@ function ProfileMenu(p: { name: string }) {
             <Icon name="lock" />
             {t('common.lock')}
           </button>
+          <div class="profile-synced">{lastSyncedText(app.lastSyncedAt)}</div>
           <div class="profile-lang">
             <LangSwitch lang={app.settings.lang} onChange={changeLang} />
           </div>
@@ -87,6 +112,7 @@ export function TopBar(p: {
       </div>
       {p.actions ? <div class="tb-actions">{p.actions}</div> : null}
       <ScopePicker session={p.session} engine={p.engine} />
+      <RefreshControl engine={p.engine} />
       <ProfileMenu name={p.session.displayName ?? ''} />
     </header>
   );

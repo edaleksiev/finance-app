@@ -89,6 +89,23 @@
 .profile-lang { padding: 6px 12px; border-top: 1px solid var(--line); margin-top: 4px; font-size: var(--fs-14); color: var(--muted); }
 .profile-lang select { min-height: 44px; padding: 6px 8px; }
 
+/* ---------- refresh ---------- */
+.tb-refresh { display: flex; align-items: center; gap: 4px; flex: none; }
+.tb-sync { font-size: var(--fs-12); color: var(--muted); white-space: nowrap; max-width: 14rem; overflow: hidden; text-overflow: ellipsis; }
+.tb-sync.err { color: var(--danger); }
+.tb-refresh-btn .icon { transition: none; }
+.tb-refresh-btn.spinning .icon { animation: tb-spin 0.9s linear infinite; }
+@keyframes tb-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .tb-refresh-btn.spinning .icon { animation: none; opacity: 0.55; } }
+.profile-synced { padding: 8px 12px 4px; border-top: 1px solid var(--line); margin-top: 4px; font-size: var(--fs-12); color: var(--muted); }
+.more-synced { padding: 0 12px 6px 52px; font-size: var(--fs-12); color: var(--muted); }
+.ptr { position: fixed; z-index: 15; left: 0; right: 0; top: calc(56px + env(safe-area-inset-top)); display: flex; justify-content: center; pointer-events: none; transform: translateY(calc(var(--pull, 0px) - 40px)); }
+.ptr-chip { display: inline-flex; align-items: center; gap: 8px; min-height: 36px; padding: 0 14px; border-radius: 999px; background: var(--card); color: var(--ink); border: 1px solid var(--line); box-shadow: var(--shadow); font-size: var(--fs-12); font-weight: 600; }
+.ptr.armed .ptr-chip { color: var(--blue-text); }
+.ptr.busy .icon { animation: tb-spin 0.9s linear infinite; }
+@media (prefers-reduced-motion: reduce) { .ptr.busy .icon { animation: none; } }
+@media (pointer: coarse) { html, body { overscroll-behavior-y: contain; } }
+
 /* ---------- more list / space chooser ---------- */
 .more-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
 .shell .more-item, .more-item {
@@ -129,6 +146,9 @@
   .profile-name { display: none; }
   .profile-btn { padding: 0 4px; }
   .scope-picker select { max-width: 9.5rem; }
+  /* phone: the live region stays for screen readers; only an error is shown, as a pill under the bar */
+  .tb-sync:not(.err) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  .tb-sync.err { position: absolute; left: var(--page-pad); right: var(--page-pad); top: calc(100% + 6px); max-width: none; padding: 6px 12px; border-radius: 10px; background: var(--card); border: 1px solid var(--line); box-shadow: var(--shadow); text-align: center; }
   .shell-main { padding-top: 16px; padding-bottom: 16px; }
 }
 @media (min-width: 700px) {

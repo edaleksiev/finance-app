@@ -13,13 +13,13 @@ import {
   type DeviceSettings,
   type WipeResult,
 } from '../storage/deviceSettings';
-import { SyncEngine } from '../sync/engine';
+import { SyncEngine, type SyncStatus } from '../sync/engine';
 import { mergeNewGrants, syncGrants, updateToken, type GrantResult, type Session } from '../vault/vault';
 import { SAFE_ID } from '../vault/codes';
 import { errorKey } from './errors';
 import { clearPin, enablePin } from './pin';
 import { getRemoteFactory } from './remoteFactory';
-import { RemoteError } from '../storage/remote';
+import { RemoteError, type RemoteErrorCode } from '../storage/remote';
 import { go } from './router';
 import { syncThemeFromDevice } from './theme';
 import { registerServiceWorker } from './registerSw';
@@ -42,6 +42,12 @@ export interface AppState {
   grants?: GrantResult;
   /** admin only: the access token expires within TOKEN_WARN_DAYS (days left, expiry date YYYY-MM-DD) */
   tokenWarning?: { days: number; date: string };
+  /** a manual refresh (button or pull-to-refresh) is running */
+  refreshing?: boolean;
+  /** result of the last manual refresh: when it succeeded, or the error message key */
+  refreshMsg?: { ok: true; at: number } | { ok: false; key: MsgKey };
+  /** time of the last successful sync (manual or background). In memory only: never persisted. */
+  lastSyncedAt?: number;
 }
 
 export const AUTO_LOCK_MS = 10 * 60_000;
@@ -200,13 +206,55 @@ export async function syncScopeFromDevice(): Promise<void> {
   }
 }
 
+// ---------- refresh ----------
+
+export type RefreshEngine = { syncOnce?: () => Promise<SyncStatus> };
+let inflight: { engine: RefreshEngine; p: Promise<void> } | null = null;
+
+function statusKey(code: RemoteErrorCode | undefined): MsgKey {
+  return errorKey(new RemoteError(code ?? 'other'));
+}
+
+/**
+ * Manual refresh: one sync round now. Calls while one is running share its promise (syncOnce runs once).
+ * Never rejects; the outcome lands in `refreshMsg` (and `lastSyncedAt` on success).
+ */
+export function refresh(engine: RefreshEngine | undefined = state.engine): Promise<void> {
+  if (!engine?.syncOnce) return Promise.resolve();
+  if (inflight && inflight.engine === engine) return inflight.p;
+  set({ refreshing: true });
+  const run = (async () => {
+    let msg: AppState['refreshMsg'];
+    let at: number | undefined;
+    try {
+      const st = await engine.syncOnce!();
+      if (st.state === 'idle') {
+        at = st.lastSyncAt ?? Date.now();
+        msg = { ok: true, at };
+      } else {
+        msg = { ok: false, key: statusKey(st.error) };
+      }
+    } catch (e) {
+      msg = { ok: false, key: errorKey(e) };
+    }
+    return { msg, at };
+  })();
+  const p: Promise<void> = run.then(({ msg, at }) => {
+    if (inflight?.p === p) inflight = null;
+    set({ refreshing: false, refreshMsg: msg, ...(at !== undefined ? { lastSyncedAt: at } : {}) });
+  });
+  inflight = { engine, p };
+  return p;
+}
+
 // ---------- actions ----------
 
 /** Drops session, engine and (ephemeral) the in-memory cache with it; routes to the lock screen. */
 export function lock(): void {
   state.engine?.stop();
   disarm();
-  set({ session: undefined, engine: undefined, notice: undefined, grants: undefined, tokenWarning: undefined, scope: { kind: 'all' } });
+  inflight = null;
+  set({ session: undefined, engine: undefined, notice: undefined, grants: undefined, tokenWarning: undefined, scope: { kind: 'all' }, refreshing: false, refreshMsg: undefined, lastSyncedAt: undefined });
   go('/lock');
 }
 
@@ -246,7 +294,12 @@ export async function startSession(session: Session, o: { loginCode?: string; pi
   }
   state.engine?.stop();
   lastGrantCheck = Date.now(); // the unlock just merged grants
-  set({ session, engine, notice });
+  // background syncs count too: keep the time of the last successful one (memory only)
+  engine.subscribe(() => {
+    const at = engine.status().lastSyncAt;
+    if (state.engine === engine && at !== undefined && at !== state.lastSyncedAt) set({ lastSyncedAt: at });
+  });
+  set({ session, engine, notice, lastSyncedAt: undefined, refreshing: false, refreshMsg: undefined });
   arm();
   engine.start();
   if (session.role === 'admin') {
@@ -427,6 +480,7 @@ export function resetStoreForTests(): void {
   onboarding = false;
   lastGrantCheck = 0;
   grantCheckBusy = false;
+  inflight = null;
   version++;
   for (const f of [...subs]) f();
 }
@@ -442,5 +496,5 @@ export function useApp() {
       subs.delete(f);
     };
   }, []);
-  return { ...state, onboarding, setScope, lock, startSession, chooseMode, changeLang, dismissNotice, dismissTokenWarning, forgetDevice, deviceCache, changeNumberFormat, switchDeviceMode, wipeThisDevice, replaceToken, refreshGrants, rememberLoginCode };
+  return { ...state, onboarding, setScope, lock, startSession, chooseMode, changeLang, dismissNotice, dismissTokenWarning, forgetDevice, deviceCache, changeNumberFormat, switchDeviceMode, wipeThisDevice, replaceToken, refreshGrants, rememberLoginCode, refresh };
 }

@@ -14,3 +14,8 @@ export const monthYear = (iso: string) => fmtDate(iso, { month: 'long', year: 'n
 export function periodLabel(per: { start: string; end: string }, startDay: number): string {
   return startDay <= 1 ? monthYear(per.start) : t('dash.payPeriod', { range: `${dayMonth(per.start)} – ${dayMonth(per.end)}` });
 }
+
+/** hh:mm in the user's language; 24-hour clock (en-GB / tr-TR). */
+export function formatClock(ms: number): string {
+  return new Intl.DateTimeFormat(getLang() === 'tr' ? 'tr-TR' : 'en-GB', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(ms);
+}

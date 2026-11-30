@@ -1,7 +1,8 @@
 import { t } from '../../i18n';
 import { Icon } from '../icons';
 import { Sheet } from '../kit/Sheet';
-import { lock } from '../store';
+import { lock, refresh, useApp } from '../store';
+import { lastSyncedText } from './TopBar';
 import type { NavEntry, NavGroup } from './nav';
 import { NavItem } from './NavItem';
 
@@ -9,6 +10,7 @@ const MORE_KEYS = ['reports', 'loans', 'recurring', 'currency', 'family', 'categ
 
 /** Phone "More": every item that has no tab of its own, then Lock. Also the body of the #/more page. */
 export function MoreList(p: { groups: NavGroup[]; onChoose: (c: NonNullable<NavEntry['choose']>) => void; onNavigate?: () => void }) {
+  const app = useApp();
   const all = p.groups.flatMap((g) => g.items);
   const items = MORE_KEYS.map((k) => all.find((e) => e.key === k)).filter((e): e is NavEntry => !!e);
   return (
@@ -18,6 +20,13 @@ export function MoreList(p: { groups: NavGroup[]; onChoose: (c: NonNullable<NavE
           <NavItem e={e} class="more-item" onChoose={p.onChoose} onNavigate={p.onNavigate} />
         </li>
       ))}
+      <li>
+        <button type="button" class="more-item" aria-busy={!!app.refreshing} onClick={() => void refresh()}>
+          <Icon name="refresh" />
+          <span class="nav-label">{t('sync.refresh')}</span>
+        </button>
+        <div class="more-synced">{lastSyncedText(app.lastSyncedAt)}</div>
+      </li>
       <li>
         <button type="button" class="more-item" onClick={() => lock()}>
           <Icon name="lock" />
