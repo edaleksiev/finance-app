@@ -88,6 +88,13 @@ describe('import planning', () => {
     expect(two.map((i) => [i.spaceId, i.data.direction])).toEqual([[T, 'in'], [S, 'out']]);
   });
 
+  it('an income summary row carries no category, an expense one keeps it', () => {
+    const items = (as: 'income' | 'expense' | 'transferIn') =>
+      planImport(wb, { ...mapping, rows: [{ row: 4, as, label: 'L', categoryId: 'cat1' }] }, [], 'u1')[0].items.filter((i) => i.summary);
+    for (const as of ['income', 'transferIn'] as const) expect(items(as)[0].data).not.toHaveProperty('categoryId');
+    expect(items('expense')[0].data).toMatchObject({ kind: 'expense', categoryId: 'cat1' });
+  });
+
   it('frequent amounts: in >=3 periods, count then amount desc', () => {
     expect(frequentAmounts(wb, mapping)).toEqual([{ amount: 4000, periods: 4 }]);
   });

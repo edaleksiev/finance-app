@@ -250,10 +250,11 @@ export function planImport(wb: Workbook, m: ImportMapping, rules: AmountRule[], 
       const cell = cellName(row.row, col);
       const who = row.enteredBy ?? enteredBy;
       const note = row.label.trim() || undefined;
-      const extra = { ...(note ? { note } : {}), ...(row.categoryId ? { categoryId: row.categoryId } : {}) };
+      // an income carries no category
+      const extraFor = (kind: 'income' | 'expense') => ({ ...(note ? { note } : {}), ...(kind === 'expense' && row.categoryId ? { categoryId: row.categoryId } : {}) });
       let items: PlannedItem[];
-      if (row.as === 'income' || row.as === 'expense') items = [tx(row.as, amount, cell, extra, true, who)];
-      else if (!row.counterpartSpaceId) items = [tx(row.as === 'transferIn' ? 'income' : 'expense', amount, cell, extra, true, who)];
+      if (row.as === 'income' || row.as === 'expense') items = [tx(row.as, amount, cell, extraFor(row.as), true, who)];
+      else if (!row.counterpartSpaceId) { const k = row.as === 'transferIn' ? 'income' : 'expense'; items = [tx(k, amount, cell, extraFor(k), true, who)]; }
       else items = xfer(row.as === 'transferIn' ? 'in' : 'out', amount, cell, row.counterpartSpaceId, note, true, who);
       plan.summaryTotal += amount;
       plan.items.push(...items);

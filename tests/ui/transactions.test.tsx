@@ -85,6 +85,35 @@ describe('Transactions (migrated from TxList)', () => {
     ]);
   });
 
+  it('bulk set category never selects or patches income rows', async () => {
+    const { engine, calls } = setup();
+    view(engine);
+    fireEvent.click(screen.getByRole('button', { name: 'Select' }));
+    const box = (id: string) => within(screen.getByTestId(`tx-${id}`)).getByRole('checkbox') as HTMLInputElement;
+    expect(box('t4').disabled).toBe(true);
+    expect(box('t2').disabled).toBe(false);
+    fireEvent.click(box('t2'));
+    fireEvent.change(screen.getByLabelText('Set category'), { target: { value: 'c2' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
+    await waitFor(() => expect(calls.length).toBe(1));
+    expect(calls[0].e).toMatchObject({ key: 't2' });
+  });
+
+  it('a category filter does not list an income that still carries that category', () => {
+    const { engine } = fakeEngine({
+      s1: [
+        metaEv({ id: 's1', name: 'Space 1', currencies: ['USD'], baseCurrency: 'USD', periodStartDay: 1, members }),
+        put('category', 'c1', { name: 'Food', icon: 'F', color: '#fff' }),
+        tx('e1', '2026-11-02', 1000, { categoryId: 'c1', note: 'lunch' }),
+        put('tx', 'i1', { kind: 'income', date: '2026-11-03', amount: 5000, currency: 'USD', enteredBy: 'u1', categoryId: 'c1', note: 'gift' }),
+      ],
+    });
+    view(engine);
+    fireEvent.change(screen.getByLabelText('Category'), { target: { value: 'c1' } });
+    expect(screen.queryByTestId('tx-e1')).not.toBeNull();
+    expect(screen.queryByTestId('tx-i1')).toBeNull();
+  });
+
   it('edit patches only changed fields; delete needs an in-page confirm', async () => {
     const { engine, calls } = setup();
     const confirm = vi.spyOn(window, 'confirm');

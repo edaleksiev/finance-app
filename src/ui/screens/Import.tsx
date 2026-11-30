@@ -67,7 +67,7 @@ export function Import(p: ScreenCtx) {
     if (!sh || !tgt || !hr || !fc || !lc || !sd || sd > 31 || lc < fc) return null;
     const rows = sumRows.flatMap((r) => {
       const row = n(r.row);
-      return row ? [{ row: row - 1, as: r.as, label: r.label, ...(r.counterpartSpaceId ? { counterpartSpaceId: r.counterpartSpaceId } : {}), ...(r.categoryId ? { categoryId: r.categoryId } : {}), ...(r.enteredBy ? { enteredBy: r.enteredBy } : {}) }] : [];
+      return row ? [{ row: row - 1, as: r.as, label: r.label, ...(r.counterpartSpaceId ? { counterpartSpaceId: r.counterpartSpaceId } : {}), ...(r.as === 'expense' && r.categoryId ? { categoryId: r.categoryId } : {}), ...(r.enteredBy ? { enteredBy: r.enteredBy } : {}) }] : [];
     });
     return {
       sheet: sh.name, targetSpaceId: tgt, headerRow: hr - 1, firstCol: fc - 1, lastCol: lc - 1, headerMeans: means, startDay: sd,
@@ -224,7 +224,7 @@ export function Import(p: ScreenCtx) {
                     <div class="field"><label><span>{t('import.rowLabel')}</span><input type="text" value={r.label} onInput={(e) => updRow(i, { label: e.currentTarget.value })} /></label></div>
                     {sel(t('import.rowAs'), r.as, AS.map((a) => ({ id: a, name: t(AS_KEY[a]) })), (v) => updRow(i, { as: v }))}
                     {r.as === 'transferIn' || r.as === 'transferOut' ? sel(t('import.counterpart'), r.counterpartSpaceId, spaceOpts, (v) => updRow(i, { counterpartSpaceId: v })) : null}
-                    {r.as === 'income' || r.as === 'expense' ? sel(t('add.category'), r.categoryId, catOpts, (v) => updRow(i, { categoryId: v })) : null}
+                    {r.as === 'expense' ? sel(t('add.category'), r.categoryId, catOpts, (v) => updRow(i, { categoryId: v })) : null}
                     {sel(t('import.member'), r.enteredBy, [{ id: '', name: t('import.me') }, ...members.map((m) => ({ id: m.userId, name: m.displayName }))], (v) => updRow(i, { enteredBy: v }))}
                   </div>
                   {(r.as === 'transferIn' || r.as === 'transferOut') && curMismatch(r.counterpartSpaceId) ? <p class="note" role="alert">{t('import.currencyMismatch')}</p> : null}

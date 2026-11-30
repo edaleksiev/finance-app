@@ -47,4 +47,18 @@ describe('Import wizard', () => {
     await waitFor(() => expect(screen.getByText(/Done: 0 recorded, 3 already present/)).toBeTruthy());
     expect(calls).toHaveLength(3);
   });
+
+  it('a summary row recorded as income offers no category; as an expense it does', async () => {
+    const blob = await writeExcelFile([{ sheet: 'Data', data: [[null, hdr(2026, 8, 26)], [{ value: 'A', type: String }, n(40)]] }] as never).toBlob();
+    const members = [{ userId: 'u1', displayName: 'User A' }];
+    const { engine } = fakeEngine({ s1: [metaEv({ id: 's1', name: 'Space 1', currencies: ['USD'], baseCurrency: 'USD', periodStartDay: 26, members })] });
+    render(<Import engine={engine} session={session(['s1'])} />);
+    fireEvent.change(screen.getByLabelText('Workbook (.xlsx)'), { target: { files: [new File([blob], 'x.xlsx')] } });
+    await screen.findByText('Preview');
+    fireEvent.click(screen.getByRole('button', { name: 'Add summary row' }));
+    const row = screen.getByLabelText('Record as').closest('fieldset') as HTMLElement;
+    expect(within(row).queryByLabelText('Category')).toBeNull();
+    fireEvent.change(within(row).getByLabelText('Record as'), { target: { value: 'expense' } });
+    expect(within(row).queryByLabelText('Category')).not.toBeNull();
+  });
 });

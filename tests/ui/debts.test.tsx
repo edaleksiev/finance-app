@@ -270,6 +270,35 @@ describe('Recurring', () => {
     await waitFor(() => expect(calls[2].e).toMatchObject({ op: 'del', type: 'recurring', key: id }));
   });
 
+  it('an income item offers no category and is saved without one', async () => {
+    const { engine, calls } = fakeEngine({ s1: base() });
+    render(<Recurring spaceId="s1" engine={engine} session={session(['s1'])} />);
+    expect(screen.queryByLabelText('Category')).not.toBeNull();
+    fireEvent.change(screen.getByLabelText('Type'), { target: { value: 'income' } });
+    expect(screen.queryByLabelText('Category')).toBeNull();
+    type('Name', 'Pay');
+    type('Amount', '500');
+    type('Day of month', '5');
+    type('From period (YYYY-MM)', '2026-11');
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(calls.length).toBe(1));
+    expect(calls[0].e).toMatchObject({ type: 'recurring', data: { kind: 'income' } });
+    expect((calls[0].e as { data: Record<string, unknown> }).data).not.toHaveProperty('categoryId');
+  });
+
+  it('a category picked for an expense is dropped when the item becomes an income', async () => {
+    const { engine, calls } = fakeEngine({ s1: base() });
+    render(<Recurring spaceId="s1" engine={engine} session={session(['s1'])} />);
+    fireEvent.change(screen.getByLabelText('Category'), { target: { value: 'c2' } });
+    fireEvent.change(screen.getByLabelText('Type'), { target: { value: 'income' } });
+    type('Name', 'Pay');
+    type('Amount', '5');
+    type('From period (YYYY-MM)', '2026-11');
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(calls.length).toBe(1));
+    expect((calls[0].e as { data: Record<string, unknown> }).data).not.toHaveProperty('categoryId');
+  });
+
   it('lists ended items separately and rejects bad periods', () => {
     const { engine, calls } = fakeEngine({
       s1: [...base(), put('recurring', 'r1', { name: 'Old', kind: 'expense', amount: 1000, currency: 'USD', dayOfMonth: 1, fromPeriod: '2026-01', toPeriod: '2026-03' })],

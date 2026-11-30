@@ -183,7 +183,7 @@ export function Transactions(p: ScreenCtx) {
         .flatMap((id) => rowsOf(id, engine.state(id)))
         .filter((r) => (!from || r.date >= from) && (!to || r.date <= to))
         .filter((r) => !fType || r.kind === fType)
-        .filter((r) => !fCat || r.categoryId === fCat)
+        .filter((r) => !fCat || (r.kind !== 'income' && r.categoryId === fCat))
         .filter((r) => !fMember || r.enteredBy === fMember)
         .filter((r) => !needle || (r.note ?? '').toLowerCase().includes(needle))
         .sort(cmpDesc);
@@ -235,7 +235,7 @@ export function Transactions(p: ScreenCtx) {
   const first = picked.values().next().value as Row | undefined;
   const bulkSpace = first?.spaceId ?? single ?? (fSpace || undefined);
   const bulkCats = bulkSpace ? catsOf(bulkSpace) : [];
-  const canPick = (r: Row) => (r.kind === 'expense' || r.kind === 'income') && (!first || first.spaceId === r.spaceId);
+  const canPick = (r: Row) => r.kind === 'expense' && (!first || first.spaceId === r.spaceId);
   const toggle = (r: Row) =>
     setPicked((s) => {
       const n = new Map(s);
@@ -248,7 +248,7 @@ export function Transactions(p: ScreenCtx) {
     bulkBusy.current = true;
     setBulkErr(false);
     try {
-      for (const r of [...picked.values()]) {
+      for (const r of [...picked.values()].filter((x) => x.kind === 'expense')) {
         await engine.record(r.spaceId, { op: 'patch', type: 'tx', key: r.id, data: { categoryId: bulkCat } });
         setPicked((s) => {
           const n = new Map(s);

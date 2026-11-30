@@ -19,7 +19,7 @@ export async function recordPaid(engine: ScreenEngine, it: DueItem, today: strin
       date: it.date < today ? today : it.date,
       amount: rec.amount,
       currency: rec.currency,
-      ...(rec.categoryId ? { categoryId: rec.categoryId } : {}),
+      ...(rec.kind === 'expense' && rec.categoryId ? { categoryId: rec.categoryId } : {}),
       ...(rec.debtId ? { debtId: rec.debtId } : {}),
       note: rec.name,
       recurringId: rec.id,

@@ -61,7 +61,7 @@ export function Recurring(p: ScreenCtx & { spaceId: ID }) {
     if (!valid) return;
     const data = {
       name: name.trim(), kind, amount: minor!, currency: cur, dayOfMonth: dayN!, fromPeriod: from,
-      ...(categoryId ? { categoryId } : {}), ...(toKey ? { toPeriod: toKey } : {}), ...(debtId ? { debtId } : {}),
+      ...(kind === 'expense' && categoryId ? { categoryId } : {}), ...(toKey ? { toPeriod: toKey } : {}), ...(debtId ? { debtId } : {}),
     };
     const ok = await saver.run(async () => {
       if (editing) {
@@ -176,7 +176,7 @@ export function Recurring(p: ScreenCtx & { spaceId: ID }) {
             )}
             <AmountInput label={t('rec.amount')} value={amount} onInput={setAmount} />
             {currencies.length > 1 ? <CurrencySelect label={t('rec.currency')} value={cur} options={currencies} onChange={setCurrency} /> : null}
-            {field(
+            {kind === 'expense' ? field(
               t('rec.category'),
               <select value={categoryId} onChange={(e) => setCategoryId(e.currentTarget.value)}>
                 <option value="">{t('rec.noCategory')}</option>
@@ -184,7 +184,7 @@ export function Recurring(p: ScreenCtx & { spaceId: ID }) {
                   <option key={c.id} value={c.id}>{c.icon} {c.name}</option>
                 ))}
               </select>,
-            )}
+            ) : null}
             {field(t('rec.day'), <input type="text" inputMode="numeric" value={day} autoComplete="off" onInput={(e) => setDay(e.currentTarget.value)} />)}
             <div class="mg-pair">
               {field(t('rec.from'), <input type="text" value={from} autoComplete="off" onInput={(e) => setFrom(e.currentTarget.value)} />)}
