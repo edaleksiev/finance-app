@@ -5,10 +5,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/preact';
 import { Shell } from '../../src/ui/shell/Shell';
 import { resetSidebarForTests } from '../../src/ui/hooks';
-import { getState, refresh, resetStoreForTests } from '../../src/ui/store';
+import { getState, lock, refresh, resetStoreForTests, startSession } from '../../src/ui/store';
 import { setLang } from '../../src/i18n';
 import type { ScreenEngine, ScreenSession } from '../../src/ui/ctx';
 import type { SyncStatus } from '../../src/sync/engine';
+import { RemoteError } from '../../src/storage/remote';
+import type { Session } from '../../src/vault/vault';
 import { fakeEngine, metaEv } from './fake';
 
 const A = [{ userId: 'u1', displayName: 'User A' }];
@@ -148,6 +150,61 @@ describe('pull to refresh (phone)', () => {
     fireEvent.mouseDown(el, { clientY: 100 });
     fireEvent.mouseMove(el, { clientY: 300 });
     fireEvent.mouseUp(el, { clientY: 300 });
+    expect(syncOnce).not.toHaveBeenCalled();
+  });
+});
+
+describe('stale results', () => {
+  it('a manual refresh that finishes after lock() writes nothing', async () => {
+    let done!: (s: SyncStatus) => void;
+    const e = { syncOnce: () => new Promise<SyncStatus>((r) => (done = r)) };
+    const p = refresh(e);
+    expect(getState().refreshing).toBe(true);
+    lock();
+    expect(getState().refreshing).toBe(false);
+    done(ok(AT));
+    await p;
+    expect(getState().refreshMsg).toBeUndefined();
+    expect(getState().lastSyncedAt).toBeUndefined();
+    expect(getState().refreshing).toBe(false);
+  });
+
+  it('a later successful background sync replaces a failed manual refresh message', async () => {
+    let offline = true;
+    let t = AT;
+    vi.spyOn(Date, 'now').mockImplementation(() => (t += 60_000));
+    const remote = {
+      list: async () => {
+        if (offline) throw new RemoteError('offline');
+        return [];
+      },
+      info: async () => ({}),
+    };
+    const sess = { userId: 'u1', deviceId: 'd1', role: 'member', remote, keyring: { key: () => undefined, spaceIds: () => [] }, keyFile: {} } as unknown as Session;
+    await startSession(sess);
+    const eng = getState().engine!;
+    await eng.syncOnce();
+    await refresh();
+    expect(getState().refreshMsg).toEqual({ ok: false, key: 'err.offline' });
+    offline = false;
+    await eng.syncOnce(); // what the interval does
+    const m = getState().refreshMsg;
+    expect(m && m.ok).toBe(true);
+    expect(getState().lastSyncedAt).toBe(eng.status().lastSyncAt);
+    lock();
+  });
+});
+
+describe('pull to refresh ignores form fields', () => {
+  it('a drag that starts in an input does not trigger', () => {
+    width(390);
+    Object.defineProperty(window, 'scrollY', { value: 0, configurable: true });
+    const { syncOnce, view } = setup(async () => ok(AT));
+    const input = document.createElement('input');
+    view.container.querySelector('main')!.append(input);
+    fireEvent.touchStart(input, { touches: [{ clientX: 100, clientY: 100 }] });
+    fireEvent.touchMove(input, { touches: [{ clientX: 100, clientY: 260 }] });
+    fireEvent.touchEnd(input, { changedTouches: [{ clientX: 100, clientY: 260 }] });
     expect(syncOnce).not.toHaveBeenCalled();
   });
 });

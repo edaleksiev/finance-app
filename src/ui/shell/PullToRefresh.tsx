@@ -9,6 +9,8 @@ import type { RefreshEngine } from '../store';
 export const PULL_THRESHOLD = 70;
 const MAX_PULL = 110;
 
+const FIELD = 'input, textarea, select, [contenteditable]:not([contenteditable="false"]), [role="slider"]';
+
 function overlayOpen(): boolean {
   return document.querySelector('[role="dialog"][aria-modal="true"]') !== null;
 }
@@ -50,7 +52,7 @@ export function PullToRefresh(p: { target: RefObject<HTMLElement | null>; engine
       reset();
       if (e.touches.length !== 1 || busyRef.current || overlayOpen()) return;
       const top = (document.scrollingElement?.scrollTop ?? window.scrollY) <= 0 && window.scrollY <= 0;
-      if (!top || innerScrolled(e.target, el)) return;
+      if (!top || innerScrolled(e.target, el) || (e.target as Element | null)?.closest?.(FIELD)) return;
       y0 = e.touches[0].clientY;
       x0 = e.touches[0].clientX;
       live = true;

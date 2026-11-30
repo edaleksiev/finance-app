@@ -210,6 +210,8 @@ export async function syncScopeFromDevice(): Promise<void> {
 
 export type RefreshEngine = { syncOnce?: () => Promise<SyncStatus> };
 let inflight: { engine: RefreshEngine; p: Promise<void> } | null = null;
+/** Bumped whenever the session changes (lock, unlock): a refresh from an older one must not write its result. */
+let epoch = 0;
 
 function statusKey(code: RemoteErrorCode | undefined): MsgKey {
   return errorKey(new RemoteError(code ?? 'other'));
@@ -222,6 +224,7 @@ function statusKey(code: RemoteErrorCode | undefined): MsgKey {
 export function refresh(engine: RefreshEngine | undefined = state.engine): Promise<void> {
   if (!engine?.syncOnce) return Promise.resolve();
   if (inflight && inflight.engine === engine) return inflight.p;
+  const mine = epoch;
   set({ refreshing: true });
   const run = (async () => {
     let msg: AppState['refreshMsg'];
@@ -241,6 +244,7 @@ export function refresh(engine: RefreshEngine | undefined = state.engine): Promi
   })();
   const p: Promise<void> = run.then(({ msg, at }) => {
     if (inflight?.p === p) inflight = null;
+    if (epoch !== mine) return; // locked or re-unlocked meanwhile: the result belongs to a session that is gone
     set({ refreshing: false, refreshMsg: msg, ...(at !== undefined ? { lastSyncedAt: at } : {}) });
   });
   inflight = { engine, p };
@@ -254,6 +258,7 @@ export function lock(): void {
   state.engine?.stop();
   disarm();
   inflight = null;
+  epoch++;
   set({ session: undefined, engine: undefined, notice: undefined, grants: undefined, tokenWarning: undefined, scope: { kind: 'all' }, refreshing: false, refreshMsg: undefined, lastSyncedAt: undefined });
   go('/lock');
 }
@@ -293,11 +298,15 @@ export async function startSession(session: Session, o: { loginCode?: string; pi
     notice = errorKey(e);
   }
   state.engine?.stop();
+  epoch++;
+  inflight = null;
   lastGrantCheck = Date.now(); // the unlock just merged grants
   // background syncs count too: keep the time of the last successful one (memory only)
   engine.subscribe(() => {
     const at = engine.status().lastSyncAt;
-    if (state.engine === engine && at !== undefined && at !== state.lastSyncedAt) set({ lastSyncedAt: at });
+    if (state.engine !== engine || at === undefined || at === state.lastSyncedAt || engine.status().state !== 'idle') return;
+    // a later successful sync replaces a stale manual-refresh outcome (error pill, old "Updated" time)
+    set({ lastSyncedAt: at, ...(state.refreshMsg && !state.refreshing ? { refreshMsg: { ok: true as const, at } } : {}) });
   });
   set({ session, engine, notice, lastSyncedAt: undefined, refreshing: false, refreshMsg: undefined });
   arm();
@@ -481,6 +490,7 @@ export function resetStoreForTests(): void {
   lastGrantCheck = 0;
   grantCheckBusy = false;
   inflight = null;
+  epoch++;
   version++;
   for (const f of [...subs]) f();
 }
