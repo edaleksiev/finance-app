@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { emptyState } from '../../src/domain/events';
 import type { Spaces } from '../../src/domain/aggregate';
+import { dueList } from '../../src/domain/due';
 import { carryOver, expectedLeft } from '../../src/domain/outlook';
 import type { SpaceState } from '../../src/domain/types';
 
@@ -85,5 +86,27 @@ describe('expectedLeft', () => {
     const after = expectedLeft([{ id: 'a', state: a }], period, today, 'EUR');
     expect(before.expected - after.expected).toBe(50298);
     expect(after.unpaidOut).toBe(before.unpaidOut);
+  });
+
+  it('an unpaid item inside the 30-day lookback but before period.start is excluded by the period filter', () => {
+    const a = mk('a');
+    tx(a, 'i0', 'income', '2026-10-01', 100000);
+    a.recurring.pre = { id: 'pre', name: 'Pre', kind: 'expense', amount: 7000, currency: 'EUR', dayOfMonth: 25, fromPeriod: '2026-10' }; // 25 Oct: listed by dueList, before start
+    a.recurring.in = { id: 'in', name: 'In', kind: 'expense', amount: 3000, currency: 'EUR', dayOfMonth: 28, fromPeriod: '2026-10' };
+    const sp: Spaces = [{ id: 'a', state: a }];
+    const per = { start: '2026-10-26', end: '2026-11-24' };
+    expect(dueList(sp, '2026-11-05', 30).some((i) => i.date === '2026-10-25')).toBe(true);
+    expect(expectedLeft(sp, per, '2026-11-05', 'EUR')).toEqual({ current: 100000, unpaidOut: 3000, unpaidIn: 0, expected: 97000 });
+  });
+
+  it('a past period (today after period.end) and today === period.end do not crash and ignore items after the end', () => {
+    const a = mk('a');
+    tx(a, 'i0', 'income', '2026-09-30', 100000);
+    a.recurring.oct = { id: 'oct', name: 'Oct', kind: 'expense', amount: 4000, currency: 'EUR', dayOfMonth: 20, fromPeriod: '2026-10' };
+    a.recurring.nov = { id: 'nov', name: 'Nov', kind: 'expense', amount: 9000, currency: 'EUR', dayOfMonth: 30, fromPeriod: '2026-11' };
+    const sp: Spaces = [{ id: 'a', state: a }];
+    const oct = { start: '2026-10-01', end: '2026-10-31' };
+    expect(expectedLeft(sp, oct, '2026-11-10', 'EUR')).toEqual({ current: 100000, unpaidOut: 4000, unpaidIn: 0, expected: 96000 });
+    expect(expectedLeft(sp, oct, '2026-10-31', 'EUR')).toEqual({ current: 100000, unpaidOut: 4000, unpaidIn: 0, expected: 96000 });
   });
 });
