@@ -38,7 +38,7 @@ afterEach(() => {
 
 describe('icons', () => {
   it('has the full name list', () => {
-    expect(ICON_NAMES.length).toBe(26);
+    expect(ICON_NAMES.length).toBe(27);
   });
   for (const name of ICON_NAMES) {
     it(`renders ${name}`, () => {

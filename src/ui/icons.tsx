@@ -3,7 +3,7 @@ import type { ComponentChildren } from 'preact';
 export type IconName =
   | 'dashboard' | 'transactions' | 'calendar' | 'reports' | 'loans' | 'recurring' | 'currency' | 'people'
   | 'categories' | 'settings' | 'plus' | 'more' | 'lock' | 'chevronLeft' | 'chevronRight' | 'income' | 'expense'
-  | 'transfer' | 'exchange' | 'search' | 'filter' | 'close' | 'menu' | 'print' | 'download' | 'wallet';
+  | 'transfer' | 'exchange' | 'search' | 'filter' | 'close' | 'menu' | 'print' | 'download' | 'wallet' | 'info';
 
 const G: Record<IconName, ComponentChildren> = {
   dashboard: (<><rect x="4" y="4" width="7" height="8" rx="1.5" /><rect x="13" y="4" width="7" height="5" rx="1.5" /><rect x="4" y="14" width="7" height="6" rx="1.5" /><rect x="13" y="11" width="7" height="9" rx="1.5" /></>),
@@ -31,6 +31,7 @@ const G: Record<IconName, ComponentChildren> = {
   menu: (<path d="M4 7h16M4 12h16M4 17h16" />),
   print: (<><path d="M7 9V4h10v5" /><rect x="4" y="9" width="16" height="8" rx="2" /><path d="M7 14h10v6H7z" /></>),
   wallet: (<><path d="M4 7.5A2.5 2.5 0 0 1 6.5 5H17v3" /><rect x="4" y="8" width="16" height="11" rx="2.5" /><path d="M15.5 13.5h2" /></>),
+  info: (<><circle cx="12" cy="12" r="8.5" /><path d="M12 11v5.5" /><path d="M12 7.6v.4" /></>),
   download: (<><path d="M12 4v11" /><path d="M7 10.5l5 5 5-5" /><path d="M5 20h14" /></>),
 };
 

@@ -35,6 +35,10 @@
 .dash-chip-code { padding: 2px 8px; border-radius: 999px; background: rgba(255, 255, 255, 0.2); font-size: var(--fs-12); letter-spacing: 0.04em; }
 .dash-hero-note { margin: 14px 0 0; font-size: var(--fs-14); color: rgba(255, 255, 255, 0.82); }
 .dash-hero-note strong { color: #fff; font-variant-numeric: tabular-nums; }
+/* signed values on the dark hero: light tints of green / coral */
+.dash-hero .pos { color: #a6f2d3; }
+.dash-hero .neg { color: #ffd0c8; }
+.dash-info { display: inline-flex; margin-left: 4px; vertical-align: -3px; cursor: help; color: rgba(255, 255, 255, 0.82); }
 .dash-hero-flows { display: flex; gap: 12px; }
 .dash-flow {
   display: flex; align-items: center; gap: 12px; min-width: 210px; padding: 14px 18px; border-radius: 14px;
@@ -43,6 +47,7 @@
 .dash-flow-icon { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 38px; height: 38px; border-radius: 50%; }
 .dash-flow-icon.in { background: rgba(63, 199, 154, 0.24); color: #a6f2d3; }
 .dash-flow-icon.out { background: rgba(236, 138, 124, 0.24); color: #ffd0c8; }
+.dash-flow-icon.carry { background: rgba(255, 255, 255, 0.16); color: #fff; }
 .dash-flow-label { font-size: var(--fs-12); color: rgba(255, 255, 255, 0.82); }
 .dash-flow-value { font-size: 18px; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
 
@@ -178,7 +183,10 @@
   .dash .dash-hero { grid-template-columns: minmax(0, 1fr); gap: 18px; padding: 22px 20px; border-radius: 18px; }
   .dash-hero-amount { font-size: 34px; }
   .dash-hero-flows { flex-direction: row; gap: 10px; }
-  .dash-flow { flex: 1; flex-direction: column; align-items: flex-start; gap: 8px; padding: 12px; }
+  .dash-hero-flows { flex-wrap: wrap; }
+  .dash-flow { flex: 1 1 calc(50% - 5px); flex-direction: column; align-items: flex-start; gap: 8px; padding: 12px; }
+  /* the carry-over gets its own row below income and expenses */
+  .dash-flow.carry { flex-basis: 100%; flex-direction: row; align-items: center; gap: 10px; }
   .dash-flow-icon { width: 32px; height: 32px; }
   .dash-flow-value { font-size: 16px; }
   .dash-stats { gap: 10px; }
@@ -201,7 +209,8 @@
 .txp-nav .k-icon-btn { width: 38px; height: 38px; min-height: 38px; color: var(--ink); }
 .txp-nav .k-icon-btn:hover { background: color-mix(in srgb, var(--blue) 8%, transparent); }
 .txp-nav-label { min-width: 150px; padding: 0 4px; text-align: center; font-size: var(--fs-14); font-weight: 600; white-space: nowrap; color: var(--ink); }
-.txp .txp-range-btn { background: var(--card); }
+.txp-period .txp-range-btn, .txp-range .txp-range-btn { background: var(--card); }
+.txp-range-err { flex: 1 1 100%; margin: 0; }
 .txp-range { align-items: flex-end; }
 .txp-date { display: flex; flex-direction: column; gap: 4px; font-size: var(--fs-12); font-weight: 600; color: var(--muted); }
 .txp-date input { width: auto; min-height: 44px; padding: 0 10px; border-radius: 10px; }

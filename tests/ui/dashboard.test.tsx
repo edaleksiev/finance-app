@@ -252,6 +252,126 @@ describe('Dashboard', () => {
   });
 });
 
+describe('Dashboard: selected range, carry-over and expected left', () => {
+  const flow = (k: string) => screen.getByTestId(`flow-${k}`);
+  beforeEach(() => {
+    location.hash = '#/dashboard';
+  });
+
+  it('hero: "Current balance"; chips in order Income, Expenses, From previous period', () => {
+    const { engine } = family();
+    dash(engine);
+    const hero = screen.getByTestId('hero');
+    expect(hero.textContent).toContain('Current balance');
+    const labels = within(hero).getAllByTestId(/^flow-/).map((f) => f.dataset.testid);
+    expect(labels).toEqual(['flow-income', 'flow-expense', 'flow-carry']);
+    expect(flow('income').textContent).toContain('Income this period');
+    expect(flow('expense').textContent).toContain('Expenses this period');
+    expect(flow('carry').textContent).toContain('From previous period');
+  });
+
+  it('carry-over: balance at the day before the range start, signed and toned', () => {
+    const { engine } = family();
+    dash(engine);
+    // All, November: only the October rent of the personal space came before
+    expect(flow('carry').textContent).toContain('-900,00 €');
+    expect(flow('carry').querySelector('.dash-flow-value')!.classList.contains('neg')).toBe(true);
+    cleanup();
+    setScope({ kind: 'space', spaceId: 'p' });
+    dash(engine);
+    fireEvent.click(screen.getByLabelText('Next period'));
+    // 26 Dec – 25 Jan: 3000 - 60 - 900 before it
+    expect(flow('carry').textContent).toContain('+2.040,00 €');
+    expect(flow('carry').querySelector('.dash-flow-value')!.classList.contains('pos')).toBe(true);
+  });
+
+  it('carry-over zero is neutral; the currency switcher applies to it', () => {
+    const { engine } = family();
+    dash(engine);
+    fireEvent.click(screen.getByRole('radio', { name: 'TRY' }));
+    expect(flow('carry').textContent).toContain('0,00 ₺');
+    expect(flow('carry').textContent).not.toContain('+');
+    const v = flow('carry').querySelector('.dash-flow-value')!;
+    expect(v.classList.contains('pos') || v.classList.contains('neg')).toBe(false);
+    // expected left follows the switcher too: 700 TRY, nothing due in TRY
+    expect(screen.getByTestId('expected-left').textContent).toContain('700,00 ₺');
+  });
+
+  it('expected left = current balance minus unpaid fixed payments due this period (no pace extrapolation)', () => {
+    const { engine } = fakeEngine({
+      q: [
+        metaEv({ id: 'q', name: 'Q', currencies: ['EUR'], baseCurrency: 'EUR', periodStartDay: 1, members: A }),
+        eur('in', 'income', '2026-11-01', 200000),
+        eur('big', 'expense', '2026-11-02', 150000, { note: 'Big early expense' }),
+        put('recurring', 'r', { name: 'Fixed', kind: 'expense', amount: 20000, currency: 'EUR', dayOfMonth: 28, fromPeriod: '2026-11' }),
+      ],
+    });
+    dash(engine, { ...admin(), keyring: { spaceIds: () => ['q'] } });
+    expect(screen.getByTestId('hero-primary').textContent).toContain('500,00 €');
+    const line = screen.getByTestId('expected-left');
+    expect(line.textContent).toContain('Expected left at period end');
+    expect(line.textContent).toContain('300,00 €');
+    expect(line.querySelector('[title]')!.getAttribute('title')).toBe('Current balance minus unpaid fixed payments and installments due this period');
+  });
+
+  it('expected left below zero is shown in coral', () => {
+    const { engine } = fakeEngine({
+      q: [
+        metaEv({ id: 'q', name: 'Q', currencies: ['EUR'], baseCurrency: 'EUR', periodStartDay: 1, members: A }),
+        eur('in', 'income', '2026-11-01', 10000),
+        put('recurring', 'r', { name: 'Fixed', kind: 'expense', amount: 20000, currency: 'EUR', dayOfMonth: 28, fromPeriod: '2026-11' }),
+      ],
+    });
+    dash(engine, { ...admin(), keyring: { spaceIds: () => ['q'] } });
+    const v = screen.getByTestId('expected-left').querySelector('strong')!;
+    expect(v.textContent).toContain('-100,00 €');
+    expect(v.classList.contains('neg')).toBe(true);
+  });
+
+  it('a custom range from the URL changes income, expenses and carry-over but not the current balance', () => {
+    const { engine } = family();
+    location.hash = '#/dashboard?from=2026-10-01&to=2026-10-31';
+    dash(engine);
+    expect(screen.getByTestId('hero-primary').textContent).toContain('2.790,00 €');
+    expect(flow('income').textContent).toContain('0,00 €');
+    expect(flow('expense').textContent).toContain('900,00 €');
+    expect(flow('carry').textContent).toContain('0,00 €');
+    expect(flow('income').textContent).not.toContain('this period');
+    expect(screen.getByTestId('stat-expense').textContent).toContain('900,00 €');
+    expect(screen.getByTestId('breakdown').textContent).toContain('Rent');
+    expect(screen.queryByTestId('expected-left')).toBeNull();
+    // back to periods: the current period again
+    fireEvent.click(screen.getByRole('button', { name: 'Use periods' }));
+    expect(screen.getByTestId('expected-left')).toBeTruthy();
+    expect(flow('expense').textContent).toContain('210,00 €');
+  });
+
+  it('expected left is hidden for a past period; income and expenses follow the period', () => {
+    const { engine } = family();
+    dash(engine);
+    expect(screen.getByTestId('expected-left').textContent).toContain('1.890,00 €'); // 2790 - rent 900
+    fireEvent.click(screen.getByLabelText('Previous period'));
+    expect(screen.getByTestId('period').textContent).toBe('October 2026');
+    expect(location.hash).toContain('p=-1');
+    expect(screen.queryByTestId('expected-left')).toBeNull();
+    expect(flow('expense').textContent).toContain('900,00 €');
+    expect(flow('carry').textContent).toContain('0,00 €');
+    expect(screen.getByTestId('hero-primary').textContent).toContain('2.790,00 €');
+  });
+
+  it('custom dates: from after to shows an error and keeps the last valid range', () => {
+    const { engine } = family();
+    dash(engine);
+    fireEvent.click(screen.getByRole('button', { name: 'Custom dates' }));
+    fireEvent.input(screen.getByLabelText('From'), { target: { value: '2026-10-01' } });
+    expect(location.hash).toContain('from=2026-10-01');
+    expect(flow('expense').textContent).toContain('1.110,00 €'); // 900 + 60 + 150
+    fireEvent.input(screen.getByLabelText('To'), { target: { value: '2026-09-01' } });
+    expect(screen.getByRole('alert').textContent).toContain('on or before');
+    expect(flow('expense').textContent).toContain('1.110,00 €');
+  });
+});
+
 describe('routing and tx filter', () => {
   it('parses the query string of a hash route', () => {
     expect(parseRoute('#/s/s1/tx?category=c1')).toMatchObject({ name: 'tx', params: { spaceId: 's1' }, query: { category: 'c1' } });

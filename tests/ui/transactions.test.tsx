@@ -417,4 +417,18 @@ describe('Transactions: authors who are not members', () => {
       }
     }
   });
+
+  it('period and custom dates live in the URL: ?from=&to= and ?p= apply, and changes are written back', async () => {
+    const { engine } = setup();
+    location.hash = '#/transactions?from=2026-11-05&to=2026-11-05';
+    view(engine);
+    expect(screen.getAllByTestId(/^tx-/).map((r) => r.dataset.testid).sort()).toEqual(['tx-t2', 'tx-t3']);
+    fireEvent.click(screen.getByRole('button', { name: 'Use periods' }));
+    expect(location.hash).toBe('#/transactions');
+    fireEvent.click(screen.getByLabelText('Previous period'));
+    expect(location.hash).toBe('#/transactions?p=-1');
+    expect(screen.getByText('old')).toBeTruthy();
+    location.hash = '#/transactions?p=0';
+    await waitFor(() => expect(screen.queryByText('old')).toBeNull());
+  });
 });

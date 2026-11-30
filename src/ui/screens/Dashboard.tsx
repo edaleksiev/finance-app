@@ -1,17 +1,18 @@
 import { useRef, useState } from 'preact/hooks';
 import { recordPaid } from '../payDue';
 import { formatAmount, type Currency, type Minor } from '../../core/money';
-import { addDays, periodOf, todayISO, type Period } from '../../core/period';
+import { addDays, todayISO } from '../../core/period';
 import { recent, remainingDebt, scopeBalances, scopeTotals, series, type Spaces } from '../../domain/aggregate';
 import { balances } from '../../domain/balances';
 import { dueList, primaryCurrency, type DueItem } from '../../domain/due';
-import { forecastEnd } from '../../domain/forecast';
+import { carryOver, expectedLeft } from '../../domain/outlook';
 import type { ID, SpaceState, Tx } from '../../domain/types';
 import { t } from '../../i18n';
-import { dayMonth, fmtDate, monthYear, utc } from '../format';
+import { dayMonth, fmtDate, utc } from '../format';
 import { BarPairs } from '../charts/BarPairs';
 import { Donut } from '../charts/Donut';
 import { BackupReminder } from '../components/BackupReminder';
+import { useRangeState } from '../components/PeriodControl';
 import { spaceName, useCtx, type ScreenCtx } from '../ctx';
 import { useBreakpoint, useScope } from '../hooks';
 import { Icon } from '../icons';
@@ -37,22 +38,16 @@ type Range = 'period' | 'weeks' | 'year';
 /** Monday of the ISO week of `iso`. */
 const mondayOf = (iso: string) => addDays(iso, -((utc(iso).getUTCDay() + 6) % 7));
 
-/** The page's period: the pay period of a single space, otherwise the calendar month. */
-function currentPeriod(today: string, startDay: number | null): { per: Period; label: string } {
-  if (startDay === null || startDay <= 1) {
-    const per = periodOf(today, 1);
-    return { per, label: monthYear(per.start) };
-  }
-  const per = periodOf(today, startDay);
-  return { per, label: t('dash.payPeriod', { range: `${dayMonth(per.start)} – ${dayMonth(per.end)}` }) };
-}
-
 export function Dashboard(p: ScreenCtx) {
   const ctx = useCtx(p);
   const { spaceIds } = useScope(p.session);
   const bp = useBreakpoint();
   const [pick, setPick] = useState<Currency | null>(null);
   const [range, setRange] = useState<Range>('period');
+  // the selected period (default: the current one; one space = its pay period, All = the calendar month) or custom dates
+  const one = spaceIds.length === 1 ? spaceIds[0] : null;
+  const startDay = (one && ctx?.engine.state(one).meta?.periodStartDay) || 1;
+  const sel = useRangeState({ startDay });
   const inflight = useRef(false);
   const [busy, setBusy] = useState('');
   const [err, setErr] = useState(false);
@@ -65,7 +60,11 @@ export function Dashboard(p: ScreenCtx) {
   const sp: Spaces = spaceIds.map((id) => ({ id, state: engine.state(id) }));
   const single = sp.length === 1 ? sp[0] : null;
   const nameOf = (id: ID) => spaceName(engine.state(id), id);
-  const { per, label: periodLabel } = currentPeriod(today, single ? (single.state.meta?.periodStartDay ?? 1) : null);
+  const per = sel.range;
+  const periodLabel = sel.label;
+  // short form for the chips and hints of a range other than the current period
+  const rangeShort = !sel.custom && startDay <= 1 ? sel.label : `${dayMonth(per.start)} – ${dayMonth(per.end)}`;
+  const withRange = (key: 'dash.stat.income' | 'dash.stat.expense') => t('dash.inRange', { what: t(key), range: rangeShort.replace(/ /g, '\u00a0').replace(/–/g, '–\u2060') }); // the range never wraps inside
 
   const bal = scopeBalances(sp, today);
   const currencies = Object.keys(bal);
@@ -75,10 +74,10 @@ export function Dashboard(p: ScreenCtx) {
   const zero = { income: 0, expense: 0, savings: 0, byCategoryName: {} as Record<string, Minor> };
   const tot = totals[cur] ?? zero;
   const debt = remainingDebt(sp, today);
-  const forecast =
-    single && (single.state.meta?.currencies ?? []).includes(cur)
-      ? forecastEnd(single.state, per, today, cur, single.state.meta?.periodStartDay ?? 1).projected
-      : null;
+  const carry = carryOver(sp, per.start)[cur] ?? 0;
+  // only for the current period: current balance - unpaid fixed payments/installments + unpaid fixed incomes due in it
+  const expected = sel.isCurrent && sp.length > 0 ? expectedLeft(sp, per, today, cur).expected : null;
+  const tone = (v: Minor) => (v > 0 ? ' pos' : v < 0 ? ' neg' : '');
 
   const add = () => go('/transactions?add=1');
 
@@ -104,18 +103,28 @@ export function Dashboard(p: ScreenCtx) {
   const shownDue = due.slice(0, UPCOMING_SHOWN);
   const latest = recent(sp, RECENT_N);
 
+  // the weeks and year views end at the selected range (today for the current period)
+  const anchor = sel.isCurrent || per.end > today ? today : per.end;
+  const monthly = (from: string, to: string) => series(sp, from, to, 'month', cur).map((r) => ({ ...r, label: fmtDate(`${r.key}-01`, { month: 'short' }) }));
   const chartData = (() => {
-    if (range === 'period') return series(sp, per.start, per.end, 'day', cur).map((r) => ({ label: String(Number(r.label)), income: r.income, expense: r.expense }));
+    if (range === 'period') {
+      const days = Math.round((utc(per.end).getTime() - utc(per.start).getTime()) / 86400000) + 1;
+      if (days > 190) return monthly(per.start, per.end);
+      if (days > 62) return series(sp, per.start, per.end, 'week', cur);
+      return series(sp, per.start, per.end, 'day', cur).map((r) => ({ label: String(Number(r.label)), income: r.income, expense: r.expense }));
+    }
     if (range === 'weeks') {
-      const mon = mondayOf(today);
+      const mon = mondayOf(anchor);
       return series(sp, addDays(mon, -49), addDays(mon, 6), 'week', cur);
     }
-    return series(sp, `${today.slice(0, 4)}-01-01`, today, 'month', cur).map((r) => ({ ...r, label: fmtDate(`${r.key}-01`, { month: 'short' }) }));
+    return monthly(`${anchor.slice(0, 4)}-01-01`, anchor);
   })();
-  const rangeSub = range === 'period' ? periodLabel : range === 'weeks' ? t('dash.chart.weeks') : today.slice(0, 4);
+  const weeksSub = `${dayMonth(addDays(mondayOf(anchor), -49))} – ${dayMonth(addDays(mondayOf(anchor), 6))}`;
+  const rangeSub = range === 'period' ? periodLabel : range === 'weeks' ? (sel.isCurrent ? t('dash.chart.weeks') : weeksSub) : anchor.slice(0, 4);
 
   const slices = Object.entries(tot.byCategoryName).map(([name, value]) => ({ label: name === 'uncategorized' ? t('tx.uncategorized') : name, value }));
 
+  const periodHint = sel.isCurrent ? t('dash.stat.periodHint') : rangeShort;
   const heading = single ? nameOf(single.id) : t('dash.allSpaces');
 
   return (
@@ -124,12 +133,13 @@ export function Dashboard(p: ScreenCtx) {
       <div class="dash-head">
         <div class="dash-head-text">
           <h2 class="dash-title">{heading}</h2>
-          <p class="dash-period" data-testid="period">
+          <p class="dash-period">
             <Icon name="calendar" size={16} />
             {periodLabel}
           </p>
         </div>
         <div class="dash-head-actions">
+          {sel.control}
           {currencies.length > 1 ? (
             <Segmented label={t('dash.currencyPick')} value={cur} options={currencies.map((c) => ({ value: c, label: c }))} onChange={setPick} />
           ) : null}
@@ -161,29 +171,42 @@ export function Dashboard(p: ScreenCtx) {
               ))}
             </ul>
           ) : null}
-          {forecast !== null ? (
-            <p class="dash-hero-note">
-              {t('dash.forecast')}: <strong>{fmt(forecast, cur)}</strong>
+          {expected !== null ? (
+            <p class="dash-hero-note" data-testid="expected-left">
+              {t('dash.forecast')}
+              <span class="dash-info" role="img" title={t('dash.forecastInfo')} aria-label={t('dash.forecastInfo')}>
+                <Icon name="info" size={15} />
+              </span>
+              : <strong class={expected < 0 ? 'neg' : undefined}>{fmt(expected, cur)}</strong>
             </p>
           ) : null}
         </div>
         <div class="dash-hero-flows">
-          <div class="dash-flow">
+          <div class="dash-flow" data-testid="flow-income">
             <span class="dash-flow-icon in">
               <Icon name="income" size={18} />
             </span>
             <div>
-              <div class="dash-flow-label">{t('dash.periodIncome')}</div>
+              <div class="dash-flow-label">{sel.isCurrent ? t('dash.periodIncome') : withRange('dash.stat.income')}</div>
               <div class="dash-flow-value">{fmt(tot.income, cur)}</div>
             </div>
           </div>
-          <div class="dash-flow">
+          <div class="dash-flow" data-testid="flow-expense">
             <span class="dash-flow-icon out">
               <Icon name="expense" size={18} />
             </span>
             <div>
-              <div class="dash-flow-label">{t('dash.periodExpense')}</div>
+              <div class="dash-flow-label">{sel.isCurrent ? t('dash.periodExpense') : withRange('dash.stat.expense')}</div>
               <div class="dash-flow-value">{fmt(tot.expense, cur)}</div>
+            </div>
+          </div>
+          <div class="dash-flow carry" data-testid="flow-carry">
+            <span class="dash-flow-icon carry">
+              <Icon name="transfer" size={18} />
+            </span>
+            <div>
+              <div class="dash-flow-label">{t('dash.carryOver')}</div>
+              <div class={`dash-flow-value${tone(carry)}`}>{signed(carry, cur)}</div>
             </div>
           </div>
         </div>
@@ -191,10 +214,10 @@ export function Dashboard(p: ScreenCtx) {
 
       <div class="dash-stats" data-testid="stats">
         <div data-testid="stat-income">
-          <StatCard label={t('dash.stat.income')} value={fmt(tot.income, cur)} hint={t('dash.stat.periodHint')} tone="green" icon="income" />
+          <StatCard label={t('dash.stat.income')} value={fmt(tot.income, cur)} hint={periodHint} tone="green" icon="income" />
         </div>
         <div data-testid="stat-expense">
-          <StatCard label={t('dash.stat.expense')} value={fmt(tot.expense, cur)} hint={t('dash.stat.periodHint')} tone="coral" icon="expense" />
+          <StatCard label={t('dash.stat.expense')} value={fmt(tot.expense, cur)} hint={periodHint} tone="coral" icon="expense" />
         </div>
         <div data-testid="stat-savings">
           <StatCard label={t('dash.stat.savings')} value={fmt(tot.savings, cur)} hint={t('dash.stat.savingsHint')} tone="blue" icon="wallet" />
@@ -216,9 +239,9 @@ export function Dashboard(p: ScreenCtx) {
               value={range}
               onChange={setRange}
               options={[
-                { value: 'period', label: t('dash.chart.period') },
-                { value: 'weeks', label: t('dash.chart.weeks') },
-                { value: 'year', label: t('dash.chart.year') },
+                { value: 'period', label: t(sel.isCurrent ? 'dash.chart.period' : 'dash.chart.selected') },
+                { value: 'weeks', label: t(sel.isCurrent ? 'dash.chart.weeks' : 'dash.chart.weeks8') },
+                { value: 'year', label: t(sel.isCurrent ? 'dash.chart.year' : 'dash.chart.yearOf') },
               ]}
             />
           }

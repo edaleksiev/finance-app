@@ -2,9 +2,9 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 import { formatAmount, type Currency, type Minor, type NumberFormat } from '../../core/money';
 import type { Category, ID, SpaceState } from '../../domain/types';
 import { t } from '../../i18n';
-import { usePeriod } from '../components/PeriodPicker';
+import { useRangeState } from '../components/PeriodControl';
 import { personName, spaceName, useCtx, userSpaceIds, type ScreenCtx } from '../ctx';
-import { dayMonth, fmtDate, periodLabel } from '../format';
+import { fmtDate } from '../format';
 import { useBreakpoint, useScope } from '../hooks';
 import { Icon, type IconName } from '../icons';
 import { Badge } from '../kit/Badge';
@@ -148,9 +148,9 @@ export function Transactions(p: ScreenCtx) {
   const bp = useBreakpoint();
   const single = spaceIds.length === 1 ? spaceIds[0] : null;
   const startDay = (single && ctx?.engine.state(single).meta?.periodStartDay) || 1;
-  const { per, shift, setShift } = usePeriod(startDay);
+  // period or custom dates, kept in the URL (?p=, ?from=&to=, ?date=); hash-only links apply again on the open page
+  const sel = useRangeState({ startDay, openEnds: true });
   const qDate = route.query.date && validDate(route.query.date) ? route.query.date : '';
-  const [range, setRange] = useState<{ from: string; to: string } | null>(qDate ? { from: qDate, to: qDate } : null);
   const [fCat, setFCat] = useState(route.query.category ?? '');
   const [fMember, setFMember] = useState('');
   const [fType, setFType] = useState('');
@@ -162,21 +162,18 @@ export function Transactions(p: ScreenCtx) {
   const [bulkCat, setBulkCat] = useState('');
   const [bulkErr, setBulkErr] = useState(false);
   const bulkBusy = useRef(false);
-  // links into an open page (calendar day, category) change only the hash: apply them again
-  useEffect(() => {
-    setRange(qDate ? { from: qDate, to: qDate } : null);
-  }, [qDate]);
+  // links into an open page (category) change only the hash: apply them again
   useEffect(() => {
     setFCat(route.query.category ?? '');
   }, [route.query.category]);
   useEffect(() => {
     setPicked(new Map());
     setBulkErr(false);
-  }, [fCat, fMember, fType, fSpace, q, shift, range?.from, range?.to]);
+  }, [fCat, fMember, fType, fSpace, q, sel.range.start, sel.range.end]);
 
   const engine = ctx?.engine;
-  const from = range ? range.from : per.start;
-  const to = range ? range.to : per.end;
+  const from = sel.range.start;
+  const to = sel.range.end;
   const shownSpaces = fSpace && spaceIds.includes(fSpace) ? [fSpace] : spaceIds;
   const needle = q.trim().toLowerCase();
   const rows = !engine
@@ -262,9 +259,9 @@ export function Transactions(p: ScreenCtx) {
   // ---- add form, driven by the route (?add=1, ?date=)
   const addOpen = route.query.add === '1';
   const openAdd = () => {
+    // keeps the selected period / dates and filters of the URL
     const qs = new URLSearchParams({ add: '1' });
-    if (route.query.category) qs.set('category', route.query.category);
-    if (route.query.date) qs.set('date', route.query.date);
+    for (const [k, v] of Object.entries(route.query)) if (k !== 'add') qs.set(k, v);
     go('/transactions?' + qs.toString());
   };
   const closeAdd = () => {
@@ -327,46 +324,6 @@ export function Transactions(p: ScreenCtx) {
     ));
   const multi = spaceIds.length > 1;
   const heading = single ? nameOf(single) : t('dash.allSpaces');
-  const rangeLabel = range
-    ? range.from && range.to && range.from === range.to
-      ? fmtDate(range.from, { day: 'numeric', month: 'long', year: 'numeric' })
-      : `${range.from ? dayMonth(range.from) : '…'} – ${range.to ? fmtDate(range.to, { day: 'numeric', month: 'short', year: 'numeric' }) : '…'}`
-    : periodLabel(per, startDay);
-
-  const periodCtl = range ? (
-    <div class="txp-range">
-      <label class="txp-date">
-        <span>{t('tx.range.from')}</span>
-        <input type="date" value={range.from} onInput={(e) => setRange({ ...range, from: e.currentTarget.value })} />
-      </label>
-      <label class="txp-date">
-        <span>{t('tx.range.to')}</span>
-        <input type="date" value={range.to} onInput={(e) => setRange({ ...range, to: e.currentTarget.value })} />
-      </label>
-      <Button variant="outline" class="txp-range-btn" onClick={() => setRange(null)}>
-        {t('tx.range.period')}
-      </Button>
-    </div>
-  ) : (
-    <div class="txp-period">
-      <div class="txp-nav">
-        <button type="button" class="k-icon-btn" aria-label={t('tx.prev')} onClick={() => setShift(shift - 1)}>
-          <Icon name="chevronLeft" />
-        </button>
-        <span class="txp-nav-label" data-testid="period">
-          {periodLabel(per, startDay)}
-        </span>
-        <button type="button" class="k-icon-btn" aria-label={t('tx.next')} onClick={() => setShift(shift + 1)}>
-          <Icon name="chevronRight" />
-        </button>
-      </div>
-      <Button variant="outline" class="txp-range-btn" onClick={() => setRange({ from: per.start, to: per.end })}>
-        <Icon name="calendar" size={18} />
-        <span>{t('tx.range.custom')}</span>
-      </Button>
-    </div>
-  );
-
   // ---- list: table on tablet/desktop, cards grouped by day on a phone
   const columns: Column[] = [
     ...(selecting ? [{ key: 'sel', header: t('tx.col.select'), class: 'c-sel' }] : []),
@@ -455,11 +412,11 @@ export function Transactions(p: ScreenCtx) {
           <h2 class="dash-title">{heading}</h2>
           <p class="dash-period">
             <Icon name="calendar" size={16} />
-            {rangeLabel}
+            {sel.label}
           </p>
         </div>
         <div class="dash-head-actions txp-head-actions">
-          {periodCtl}
+          {sel.control}
           <Button class="dash-add" onClick={openAdd}>
             <Icon name="plus" size={18} />
             {t('home.add')}
