@@ -311,7 +311,7 @@ describe('Dashboard: selected range, carry-over and expected left', () => {
     const line = screen.getByTestId('expected-left');
     expect(line.textContent).toContain('Expected left at period end');
     expect(line.textContent).toContain('300,00 €');
-    expect(line.querySelector('button')!.getAttribute('aria-label')).toBe('Current balance minus unpaid fixed payments and installments due this period');
+    expect(line.querySelector('button')!.getAttribute('aria-label')).toContain('plus unpaid fixed incomes due this period');
   });
 
   it('expected left below zero is shown in coral', () => {

@@ -41,7 +41,7 @@
 .dash-info {
   display: inline-flex; align-items: center; justify-content: center; vertical-align: middle; cursor: pointer; color: rgba(255, 255, 255, 0.82);
   /* a 44px touch target around a small icon, without growing the line */
-  box-sizing: border-box; min-width: 44px; min-height: 44px; margin: -14px -12px; padding: 0; border: 0; background: transparent;
+  box-sizing: border-box; min-width: 44px; min-height: 44px; margin: -14px -14.5px -14px -10px; padding: 0; border: 0; background: transparent;
 }
 .dash-info:hover { color: #fff; }
 .dash-info:focus-visible { outline: 2px solid #fff; outline-offset: -8px; border-radius: 50%; }

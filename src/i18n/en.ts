@@ -511,7 +511,7 @@ export const en = {
   'dash.periodExpense': 'Expenses this period',
   'dash.carryOver': 'From previous period',
   'dash.inRange': '{what} · {range}',
-  'dash.forecastInfo': 'Current balance minus unpaid fixed payments and installments due this period',
+  'dash.forecastInfo': 'Current balance minus unpaid fixed payments and installments due this period, plus unpaid fixed incomes due this period. Payments already entered for later in the period are included',
   'dash.chart.selected': 'Selected dates',
   'dash.chart.weeks8': '8 weeks',
   'dash.chart.yearOf': 'Year',

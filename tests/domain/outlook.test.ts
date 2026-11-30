@@ -43,7 +43,7 @@ describe('expectedLeft', () => {
 
   it('current - unpaid rent - unpaid installment + unpaid salary', () => {
     const r = expectedLeft([{ id: 'a', state: base() }], period, today, 'EUR');
-    expect(r).toEqual({ current: 200000, unpaidOut: 140000, unpaidIn: 300000, expected: 360000 });
+    expect(r).toEqual({ recordedAtEnd: 200000, unpaidOut: 140000, unpaidIn: 300000, expected: 360000 });
   });
 
   it('excludes items due after the period end', () => {
@@ -57,7 +57,7 @@ describe('expectedLeft', () => {
     tx(a, 'p', 'expense', '2026-11-05', 90000, 'EUR', { recurringId: 'rent', recurringPeriod: '2026-11' });
     const r = expectedLeft([{ id: 'a', state: a }], period, today, 'EUR');
     expect(r.unpaidOut).toBe(50000);
-    expect(r.current).toBe(110000);
+    expect(r.recordedAtEnd).toBe(110000);
     expect(r.expected).toBe(110000 - 50000 + 300000);
   });
 
@@ -70,13 +70,34 @@ describe('expectedLeft', () => {
 
   it('ignores other currencies', () => {
     const a = base();
-    expect(expectedLeft([{ id: 'a', state: a }], period, today, 'TRY')).toEqual({ current: 0, unpaidOut: 0, unpaidIn: 0, expected: 0 });
+    expect(expectedLeft([{ id: 'a', state: a }], period, today, 'TRY')).toEqual({ recordedAtEnd: 0, unpaidOut: 0, unpaidIn: 0, expected: 0 });
   });
 
   it('empty is all zeros, unknown currency too, no NaN', () => {
-    const z = { current: 0, unpaidOut: 0, unpaidIn: 0, expected: 0 };
+    const z = { recordedAtEnd: 0, unpaidOut: 0, unpaidIn: 0, expected: 0 };
     expect(expectedLeft([], period, today, 'EUR')).toEqual(z);
     expect(expectedLeft([{ id: 'a', state: mk('a') }], period, today, 'USD')).toEqual(z);
+  });
+
+  it('paying a fixed item early (recorded at its future due date) leaves expected unchanged', () => {
+    const a = mk('a');
+    tx(a, 'i0', 'income', '2026-11-01', 200000);
+    a.recurring.rent = { id: 'rent', name: 'Rent', kind: 'expense', amount: 90000, currency: 'EUR', dayOfMonth: 15, fromPeriod: '2026-11' };
+    const sp: Spaces = [{ id: 'a', state: a }];
+    expect(expectedLeft(sp, period, today, 'EUR').expected).toBe(110000);
+    tx(a, 'p', 'expense', '2026-11-15', 90000, 'EUR', { recurringId: 'rent', recurringPeriod: '2026-11' });
+    expect(expectedLeft(sp, period, today, 'EUR').expected).toBe(110000);
+  });
+
+  it('a future-dated expense inside the period reduces expected; one after period.end does not', () => {
+    const a = mk('a');
+    tx(a, 'i0', 'income', '2026-11-01', 200000);
+    const sp: Spaces = [{ id: 'a', state: a }];
+    expect(expectedLeft(sp, period, today, 'EUR').expected).toBe(200000);
+    tx(a, 'f', 'expense', '2026-11-20', 7000);
+    expect(expectedLeft(sp, period, today, 'EUR').expected).toBe(193000);
+    tx(a, 'g', 'expense', '2026-12-05', 5000);
+    expect(expectedLeft(sp, period, today, 'EUR').expected).toBe(193000);
   });
 
   it('a large one-off expense early in the period only lowers expected by its own amount', () => {
@@ -96,7 +117,7 @@ describe('expectedLeft', () => {
     const sp: Spaces = [{ id: 'a', state: a }];
     const per = { start: '2026-10-26', end: '2026-11-24' };
     expect(dueList(sp, '2026-11-05', 30).some((i) => i.date === '2026-10-25')).toBe(true);
-    expect(expectedLeft(sp, per, '2026-11-05', 'EUR')).toEqual({ current: 100000, unpaidOut: 3000, unpaidIn: 0, expected: 97000 });
+    expect(expectedLeft(sp, per, '2026-11-05', 'EUR')).toEqual({ recordedAtEnd: 100000, unpaidOut: 3000, unpaidIn: 0, expected: 97000 });
   });
 
   it('a past period (today after period.end) and today === period.end do not crash and ignore items after the end', () => {
@@ -106,7 +127,7 @@ describe('expectedLeft', () => {
     a.recurring.nov = { id: 'nov', name: 'Nov', kind: 'expense', amount: 9000, currency: 'EUR', dayOfMonth: 30, fromPeriod: '2026-11' };
     const sp: Spaces = [{ id: 'a', state: a }];
     const oct = { start: '2026-10-01', end: '2026-10-31' };
-    expect(expectedLeft(sp, oct, '2026-11-10', 'EUR')).toEqual({ current: 100000, unpaidOut: 4000, unpaidIn: 0, expected: 96000 });
-    expect(expectedLeft(sp, oct, '2026-10-31', 'EUR')).toEqual({ current: 100000, unpaidOut: 4000, unpaidIn: 0, expected: 96000 });
+    expect(expectedLeft(sp, oct, '2026-11-10', 'EUR')).toEqual({ recordedAtEnd: 100000, unpaidOut: 4000, unpaidIn: 0, expected: 96000 });
+    expect(expectedLeft(sp, oct, '2026-10-31', 'EUR')).toEqual({ recordedAtEnd: 100000, unpaidOut: 4000, unpaidIn: 0, expected: 96000 });
   });
 });

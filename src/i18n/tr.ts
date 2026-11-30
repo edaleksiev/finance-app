@@ -513,7 +513,7 @@ export const tr: Record<keyof typeof en, string> = {
   'dash.periodExpense': 'Bu dönem gider',
   'dash.carryOver': 'Önceki dönemden devreden',
   'dash.inRange': '{what} · {range}',
-  'dash.forecastInfo': 'Güncel bakiyeden bu dönem vadesi gelen ödenmemiş sabit ödemeler ve taksitler düşülür',
+  'dash.forecastInfo': 'Güncel bakiyeden bu dönem vadesi gelen ödenmemiş sabit ödemeler ve taksitler düşülür, ödenmemiş sabit gelirler eklenir. Dönemin ilerleyen günlerine girilmiş işlemler de hesaba katılır',
   'dash.chart.selected': 'Seçilen tarihler',
   'dash.chart.weeks8': '8 hafta',
   'dash.chart.yearOf': 'Yıl',

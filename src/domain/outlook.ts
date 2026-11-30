@@ -15,7 +15,7 @@ export function carryOver(sp: Spaces, rangeStart: string): Record<Currency, Mino
 }
 
 /**
- * Current balance minus unpaid expenses/installments plus unpaid incomes due in [period.start, period.end]
+ * Balance of everything recorded up to period.end (incl. entries dated later than today inside the period) minus unpaid expenses/installments plus unpaid incomes due in [period.start, period.end]
  * (overdue items dated inside the period count). No spending-pace extrapolation.
  */
 export function expectedLeft(
@@ -23,8 +23,8 @@ export function expectedLeft(
   period: { start: string; end: string },
   today: string,
   currency: Currency,
-): { current: Minor; unpaidOut: Minor; unpaidIn: Minor; expected: Minor } {
-  const current = scopeBalances(sp, today)[currency] ?? 0;
+): { recordedAtEnd: Minor; unpaidOut: Minor; unpaidIn: Minor; expected: Minor } {
+  const recordedAtEnd = scopeBalances(sp, period.end)[currency] ?? 0;
   const days = Math.max(0, dayNum(period.end) - dayNum(today));
   let unpaidOut = 0;
   let unpaidIn = 0;
@@ -33,5 +33,5 @@ export function expectedLeft(
     if (i.kindIncome) unpaidIn += i.amount;
     else unpaidOut += i.amount;
   }
-  return { current, unpaidOut, unpaidIn, expected: current - unpaidOut + unpaidIn };
+  return { recordedAtEnd, unpaidOut, unpaidIn, expected: recordedAtEnd - unpaidOut + unpaidIn };
 }

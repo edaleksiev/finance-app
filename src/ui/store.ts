@@ -253,9 +253,13 @@ export function refresh(engine: RefreshEngine | undefined = state.engine): Promi
 
 // ---------- actions ----------
 
+let unsubEngine: (() => void) | undefined;
+
 /** Drops session, engine and (ephemeral) the in-memory cache with it; routes to the lock screen. */
 export function lock(): void {
   state.engine?.stop();
+  unsubEngine?.();
+  unsubEngine = undefined;
   disarm();
   inflight = null;
   epoch++;
@@ -302,7 +306,8 @@ export async function startSession(session: Session, o: { loginCode?: string; pi
   inflight = null;
   lastGrantCheck = Date.now(); // the unlock just merged grants
   // background syncs count too: keep the time of the last successful one (memory only)
-  engine.subscribe(() => {
+  unsubEngine?.();
+  unsubEngine = engine.subscribe(() => {
     const at = engine.status().lastSyncAt;
     if (state.engine !== engine || at === undefined || at === state.lastSyncedAt || engine.status().state !== 'idle') return;
     // a later successful sync replaces a stale manual-refresh outcome (error pill, old "Updated" time)
@@ -484,6 +489,8 @@ export async function forgetDevice(): Promise<WipeResult> {
 export function resetStoreForTests(): void {
   disarm();
   state.engine?.stop();
+  unsubEngine?.();
+  unsubEngine = undefined;
   devCache = null;
   state = initial();
   onboarding = false;
