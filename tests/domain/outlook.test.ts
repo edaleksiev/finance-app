@@ -1,0 +1,89 @@
+import { describe, expect, it } from 'vitest';
+import { emptyState } from '../../src/domain/events';
+import type { Spaces } from '../../src/domain/aggregate';
+import { carryOver, expectedLeft } from '../../src/domain/outlook';
+import type { SpaceState } from '../../src/domain/types';
+
+const mk = (id: string, currencies = ['EUR']): SpaceState => {
+  const s = emptyState();
+  s.meta = { id, name: id, kind: 'personal', currencies, baseCurrency: currencies[0], periodStartDay: 1, members: [] };
+  return s;
+};
+const tx = (s: SpaceState, id: string, kind: 'income' | 'expense', date: string, amount: number, currency = 'EUR', extra: object = {}) => {
+  s.tx[id] = { id, kind, date, amount, currency, enteredBy: 'u', ...extra } as never;
+};
+const period = { start: '2026-11-01', end: '2026-11-30' };
+const today = '2026-11-10';
+
+describe('carryOver', () => {
+  it('is the balance the day before the range start, negative allowed, per currency', () => {
+    const a = mk('a', ['EUR', 'TRY']);
+    tx(a, 't1', 'income', '2026-09-01', 100000);
+    tx(a, 't2', 'expense', '2026-10-31', 130000);
+    tx(a, 't3', 'expense', '2026-11-01', 5000); // inside the range: not carried
+    tx(a, 't4', 'income', '2026-10-15', 7000, 'TRY');
+    const sp: Spaces = [{ id: 'a', state: a }];
+    expect(carryOver(sp, '2026-11-01')).toEqual({ EUR: -30000, TRY: 7000 });
+  });
+  it('empty gives zeros', () => {
+    expect(carryOver([{ id: 'a', state: mk('a') }], '2026-11-01')).toEqual({ EUR: 0 });
+  });
+});
+
+describe('expectedLeft', () => {
+  const base = () => {
+    const a = mk('a', ['EUR', 'TRY']);
+    tx(a, 'i0', 'income', '2026-10-30', 200000);
+    a.recurring.rent = { id: 'rent', name: 'Rent', kind: 'expense', amount: 90000, currency: 'EUR', dayOfMonth: 15, fromPeriod: '2026-11' };
+    a.recurring.sal = { id: 'sal', name: 'Salary', kind: 'income', amount: 300000, currency: 'EUR', dayOfMonth: 25, fromPeriod: '2026-11' };
+    a.debt.d1 = { id: 'd1', name: 'Loan', currency: 'EUR', total: 600000, installment: 50000, count: 12, firstDue: '2026-11-20', dueDay: 20 };
+    return a;
+  };
+
+  it('current - unpaid rent - unpaid installment + unpaid salary', () => {
+    const r = expectedLeft([{ id: 'a', state: base() }], period, today, 'EUR');
+    expect(r).toEqual({ current: 200000, unpaidOut: 140000, unpaidIn: 300000, expected: 360000 });
+  });
+
+  it('excludes items due after the period end', () => {
+    const a = base();
+    a.recurring.later = { id: 'later', name: 'Later', kind: 'expense', amount: 1111, currency: 'EUR', dayOfMonth: 1, fromPeriod: '2026-12' };
+    expect(expectedLeft([{ id: 'a', state: a }], period, today, 'EUR').unpaidOut).toBe(140000);
+  });
+
+  it('excludes paid items', () => {
+    const a = base();
+    tx(a, 'p', 'expense', '2026-11-05', 90000, 'EUR', { recurringId: 'rent', recurringPeriod: '2026-11' });
+    const r = expectedLeft([{ id: 'a', state: a }], period, today, 'EUR');
+    expect(r.unpaidOut).toBe(50000);
+    expect(r.current).toBe(110000);
+    expect(r.expected).toBe(110000 - 50000 + 300000);
+  });
+
+  it('includes overdue items dated inside the period, excludes those before it', () => {
+    const a = base();
+    a.recurring.early = { id: 'early', name: 'Early', kind: 'expense', amount: 2000, currency: 'EUR', dayOfMonth: 3, fromPeriod: '2026-10' }; // 3 Nov overdue, 3 Oct before
+    const r = expectedLeft([{ id: 'a', state: a }], period, today, 'EUR');
+    expect(r.unpaidOut).toBe(142000);
+  });
+
+  it('ignores other currencies', () => {
+    const a = base();
+    expect(expectedLeft([{ id: 'a', state: a }], period, today, 'TRY')).toEqual({ current: 0, unpaidOut: 0, unpaidIn: 0, expected: 0 });
+  });
+
+  it('empty is all zeros, unknown currency too, no NaN', () => {
+    const z = { current: 0, unpaidOut: 0, unpaidIn: 0, expected: 0 };
+    expect(expectedLeft([], period, today, 'EUR')).toEqual(z);
+    expect(expectedLeft([{ id: 'a', state: mk('a') }], period, today, 'USD')).toEqual(z);
+  });
+
+  it('a large one-off expense early in the period only lowers expected by its own amount', () => {
+    const a = base();
+    const before = expectedLeft([{ id: 'a', state: a }], period, today, 'EUR');
+    tx(a, 'big', 'expense', '2026-11-02', 50298);
+    const after = expectedLeft([{ id: 'a', state: a }], period, today, 'EUR');
+    expect(before.expected - after.expected).toBe(50298);
+    expect(after.unpaidOut).toBe(before.unpaidOut);
+  });
+});
