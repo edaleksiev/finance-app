@@ -1,0 +1,115 @@
+// @vitest-environment jsdom
+import writeExcelFile from 'write-excel-file/universal';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/preact';
+import { Import } from '../../src/ui/screens/Import';
+import { resetStoreForTests } from '../../src/ui/store';
+import { setLang } from '../../src/i18n';
+import { fakeEngine, metaEv, put, session } from './fake';
+
+beforeEach(() => {
+  setLang('en');
+  resetStoreForTests();
+});
+afterEach(cleanup);
+
+const s = (v: string) => ({ value: v, type: String });
+const num = (v: number) => ({ value: v, type: Number });
+const HEAD = [s('Date'), s('Description'), s('Amount'), s('Currency'), s('Category')];
+const DATA = [
+  [s('2026-03-02'), s('Shop A'), num(-10.5), s('USD'), s('Food')],
+  [s('2026-03-05'), s('Cinema'), num(-20), s('USD'), s('Fun')],
+  [s('2026-03-09'), s('Odd'), num(-3), s('USD'), s('')],
+  [s('2026-04-01'), s('Salary'), num(100), s('USD'), s('Pay')],
+  [s('2026-04-02'), s('Abroad'), num(-7), s('JPY'), s('Food')],
+  [s('Total'), s(''), num(63.5), s(''), s('')],
+];
+async function book(sheets: { sheet: string; data: unknown[][] }[]) {
+  return new File([await writeExcelFile(sheets as never).toBlob()], 'x.xlsx');
+}
+const members = [{ userId: 'u1', displayName: 'User A' }];
+const setup = (extra: ReturnType<typeof put>[] = [put('category', 'c-food', { name: 'food', icon: 'x', color: '#000' })]) =>
+  fakeEngine({ s1: [metaEv({ id: 's1', name: 'Space 1', currencies: ['USD'], baseCurrency: 'USD', periodStartDay: 1, members }), ...extra] });
+
+async function open(file: File, eng = setup()) {
+  render(<Import engine={eng.engine} session={session(['s1'])} />);
+  fireEvent.click(screen.getByRole('radio', { name: 'Transaction list (one row per transaction)' }));
+  fireEvent.change(screen.getByLabelText('Workbook (.xlsx)'), { target: { files: [file] } });
+  await screen.findByText('Preview');
+  return eng;
+}
+const value = (label: string) => (screen.getByLabelText(label) as HTMLSelectElement).value;
+
+describe('Import kind switch', () => {
+  it('starts on the period table flow and switches to the transaction list', () => {
+    render(<Import engine={setup().engine} session={session(['s1'])} />);
+    expect(screen.getByRole('radio', { name: 'Period table (old layout)' }).getAttribute('aria-checked')).toBe('true');
+    expect(screen.getByLabelText('Workbook (.xlsx)')).toBeTruthy();
+    fireEvent.click(screen.getByRole('radio', { name: 'Transaction list (one row per transaction)' }));
+    expect(screen.getByRole('radio', { name: 'Transaction list (one row per transaction)' }).getAttribute('aria-checked')).toBe('true');
+    expect(screen.queryByText('Amount rules')).toBeNull();
+  });
+});
+
+describe('Row import', () => {
+  it('prefills columns from detection, defaults the mapping and previews per month and currency', async () => {
+    await open(await book([{ sheet: 'Data', data: [HEAD, ...DATA] }]));
+    expect(value('Date column')).toBe('0');
+    expect(value('Amount column')).toBe('2');
+    expect(value('Description column')).toBe('1');
+    expect(value('Currency column')).toBe('3');
+    expect(value('Category column')).toBe('4');
+    // exact (case-insensitive) name -> existing, otherwise a new category with the file's name
+    expect(value('Category for Food')).toBe('e:c-food');
+    expect(value('Category for Fun')).toBe('new');
+    expect((screen.getByLabelText('New category name for Fun') as HTMLInputElement).value).toBe('Fun');
+    expect(value('Category for (none)')).toBe('new');
+    const rows = screen.getAllByRole('row').map((r) => within(r).queryAllByRole('cell').map((c) => c.textContent));
+    expect(rows).toContainEqual(['2026-03', 'USD', '3', '0,00 USD', '-33,50 USD', '-33,50 USD']);
+    expect(rows).toContainEqual(['2026-04', 'USD', '1', '100,00 USD', '0,00 USD', '100,00 USD']);
+    expect(screen.getByText(/1 rows skipped\. 1 without a valid date/)).toBeTruthy();
+    expect(screen.getByText(/1 rows skipped because their currency \(JPY\)/)).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Import 4 records' })).toBeTruthy();
+  });
+
+  it('changing a choice updates the preview', async () => {
+    await open(await book([{ sheet: 'Data', data: [HEAD, ...DATA] }]));
+    fireEvent.change(screen.getByLabelText('Category for Fun'), { target: { value: 'skip' } });
+    expect(screen.getByRole('button', { name: 'Import 3 records' })).toBeTruthy();
+    const rows = screen.getAllByRole('row').map((r) => within(r).queryAllByRole('cell').map((c) => c.textContent));
+    expect(rows).toContainEqual(['2026-03', 'USD', '2', '0,00 USD', '-13,50 USD', '-13,50 USD']);
+  });
+
+  it('commits records and categories, then reports already present on a rerun', async () => {
+    const { engine, calls } = await open(await book([{ sheet: 'Data', data: [HEAD, ...DATA] }]));
+    fireEvent.click(screen.getByRole('button', { name: 'Import 4 records' }));
+    await screen.findByText(/Done: 4 recorded, 0 already present/);
+    expect(calls.filter((c) => c.e.type === 'tx')).toHaveLength(4);
+    expect(Object.values(engine.state('s1').category).map((c) => c.name).sort()).toEqual(['Fun', 'food']);
+    const before = calls.length;
+    fireEvent.click(screen.getByRole('button', { name: 'Import 4 records' }));
+    await waitFor(() => expect(screen.getByText(/Done: 0 recorded, 4 already present/)).toBeTruthy());
+    expect(calls).toHaveLength(before);
+  });
+
+  it('defaults to the first sheet where columns are detected', async () => {
+    render(<Import engine={setup().engine} session={session(['s1'])} />);
+    fireEvent.click(screen.getByRole('radio', { name: 'Transaction list (one row per transaction)' }));
+    const file = await book([{ sheet: 'Notes', data: [[s('hello')]] }, { sheet: 'Data', data: [HEAD, ...DATA] }]);
+    fireEvent.change(screen.getByLabelText('Workbook (.xlsx)'), { target: { files: [file] } });
+    await screen.findByText('Preview');
+    expect(value('Sheet')).toBe('Data');
+  });
+
+  it('shows a message and allows manual columns when nothing is detected', async () => {
+    render(<Import engine={setup().engine} session={session(['s1'])} />);
+    fireEvent.click(screen.getByRole('radio', { name: 'Transaction list (one row per transaction)' }));
+    const file = await book([{ sheet: 'Raw', data: [[s('when'), s('how much')], [s('2026-05-01'), num(-4)]] }]);
+    fireEvent.change(screen.getByLabelText('Workbook (.xlsx)'), { target: { files: [file] } });
+    await screen.findByText(/No header row with a date and an amount column/);
+    fireEvent.change(screen.getByLabelText('Date column'), { target: { value: '0' } });
+    fireEvent.change(screen.getByLabelText('Amount column'), { target: { value: '1' } });
+    await screen.findByText('Preview');
+    expect(screen.getByRole('button', { name: 'Import 1 records' })).toBeTruthy();
+  });
+});

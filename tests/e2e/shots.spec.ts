@@ -3,8 +3,13 @@
 // and saves shots/<route>-<viewport>-<role>.png for every viewport × role. Fails on any page error or
 // console error, when the phone tab bar would cover the end of a page, and when content overflows its card.
 import { spawn } from 'node:child_process';
-import { mkdirSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { chromium, type Page } from 'playwright-core';
+// the script runs under node's type stripping, which needs the explicit extension
+// @ts-expect-error TS5097
+import { writeXlsx } from '../../src/export/xlsx.ts';
 
 const PORT = 5198;
 const BASE = `http://127.0.0.1:${PORT}/`;
@@ -41,6 +46,7 @@ if (args.length === 0) args.push('dashboard');
 const routes = args.filter((r) => !r.startsWith('auth:') && !r.startsWith('ui:'));
 /**
  * `ui:invite` (admin): the invite dialog (Reset password for the seeded member) at desktop, tablet-narrow and iphone.
+ * `ui:rowimport` (admin): the Import screen with an invented transaction list (built at run time in a temp dir, never committed): kind switch, category mapping and preview, at every viewport.
  * `ui:overlays` (both roles): the More sheet (iphone), the profile menu after a refresh (desktop, tablet-narrow, iphone), the add form as a modal (desktop) and as a sheet (iphone), and a
  * Transactions row menu (tablet-narrow), each checked for overflow and accessibility while open.
  */
@@ -297,6 +303,39 @@ async function main(): Promise<void> {
           await page.screenshot({ path: file, animations: 'disabled' }); // viewport only: the dialog is fixed
           saved.push(file);
           await page.getByRole('dialog').getByRole('button', { name: 'Done' }).click();
+        }
+      }
+      if (role.name === 'admin' && uiStates.includes('ui:rowimport')) {
+        // invented data, written to a temp dir for this run only
+        const dir = mkdtempSync(join(tmpdir(), 'rowimport-'));
+        const file = join(dir, 'list.xlsx');
+        const cats = ['Groceries', 'Transport', 'Leisure', 'Utilities', ''];
+        const rows: (string | number | null)[][] = [['Date', 'Description', 'Amount', 'Category']];
+        for (let i = 0; i < 40; i++) rows.push([`2026-0${1 + (i % 4)}-${String(1 + (i % 27)).padStart(2, '0')}`, `Invented payment ${i + 1}`, -(5 + i * 1.25), cats[i % cats.length]]);
+        rows.push(['2026-02-28', 'Invented pay', 1500, 'Pay'], ['Total', null, 1234.5, null]);
+        writeFileSync(file, writeXlsx([{ name: 'List', rows }]));
+        try {
+          for (const vp of VIEWPORTS) {
+            await page.setViewportSize({ width: vp.width, height: vp.height });
+            await page.evaluate(() => {
+              location.hash = '#/import';
+            });
+            await settle(page);
+            const label = `ui:rowimport ${vp.name}`;
+            await shoot(page, vp, `${label} period`, `${OUT}/ui-rowimport-kind-${vp.name}-${role.name}.png`);
+            saved.push(`${OUT}/ui-rowimport-kind-${vp.name}-${role.name}.png`);
+            await page.getByRole('radio', { name: 'Transaction list (one row per transaction)' }).click();
+            await page.getByLabel('Workbook (.xlsx)').setInputFiles(file);
+            await page.getByRole('heading', { name: 'Preview' }).waitFor();
+            await page.getByRole('heading', { name: 'Categories' }).scrollIntoViewIfNeeded();
+            await shoot(page, vp, `${label} mapping`, `${OUT}/ui-rowimport-mapping-${vp.name}-${role.name}.png`);
+            saved.push(`${OUT}/ui-rowimport-mapping-${vp.name}-${role.name}.png`);
+            await page.getByLabel('Category for Leisure').selectOption('skip');
+            await shoot(page, vp, `${label} preview`, `${OUT}/ui-rowimport-preview-${vp.name}-${role.name}.png`);
+            saved.push(`${OUT}/ui-rowimport-preview-${vp.name}-${role.name}.png`);
+          }
+        } finally {
+          rmSync(dir, { recursive: true, force: true });
         }
       }
       if (uiStates.includes('ui:overlays')) {

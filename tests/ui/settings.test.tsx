@@ -69,6 +69,13 @@ describe('people access', () => {
     expect(screen.queryByRole('link', { name: 'Family & spaces' })).toBeNull();
   });
 
+  it('a member is redirected away from Import', async () => {
+    const m = await member();
+    await open(m, '#/import');
+    await waitFor(() => expect(location.hash).not.toBe('#/import'));
+    expect(screen.queryByRole('heading', { level: 2, name: 'Import a workbook' })).toBeNull();
+  });
+
   it('create user shows invite code and secret with the two-channel note', async () => {
     await open(admin, '#/people');
     await screen.findByRole('heading', { level: 2, name: 'Family & spaces' });

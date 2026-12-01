@@ -1050,3 +1050,18 @@
 .auth .auth-token { margin-top: 20px; padding-top: 16px; border-top: 1px solid var(--line); }
 .mg-fields .mg-pair.cat-pair { grid-column: auto; }
 .pp-invite-body .note { margin: 0; font-size: var(--fs-14); }
+
+/* import: kind switch and category mapping */
+.mg-kind { display: flex; width: 100%; }
+.mg-kind button { flex: 1 1 0; min-height: 44px; height: auto; padding: 8px 12px; white-space: normal; }
+.mg-sub { margin: 18px 0 8px; }
+.mg-map { display: grid; gap: 10px; margin: 0; padding: 0; list-style: none; }
+.mg-map-row { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr) minmax(0, 1fr); gap: 8px 16px; align-items: center; padding: 10px 0; border-bottom: 1px solid var(--line); }
+.mg-map-row:last-child { border-bottom: 0; }
+.mg-map-name { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 12px; min-width: 0; overflow-wrap: anywhere; }
+.mg-map-meta { color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; }
+.mg-map-row .field { min-width: 0; }
+.mg-map-row select, .mg-map-row input { width: 100%; }
+@media (max-width: 899.98px) {
+  .mg-map-row { grid-template-columns: minmax(0, 1fr); }
+}

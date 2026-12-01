@@ -9,7 +9,9 @@ import { spaceName, useCtx, userSpaceIds, type ScreenCtx } from '../ctx';
 import { Icon } from '../icons';
 import { Button } from '../kit/Button';
 import { Card } from '../kit/Card';
+import { Segmented } from '../kit/Segmented';
 import { Table } from '../kit/Table';
+import { RowImport } from './RowImport';
 
 interface RuleDraft { amount: string; tolerance: string; fromPeriod: string; toPeriod: string; action: AmountRule['action']; categoryId: ID; counterpartSpaceId: ID; debtId: ID }
 interface SumRow { row: string; as: 'income' | 'transferIn' | 'transferOut' | 'expense'; counterpartSpaceId: ID; categoryId: ID; label: string; enteredBy: ID }
@@ -35,8 +37,8 @@ function toRule(d: RuleDraft): AmountRule | null {
   };
 }
 
-/** Admin-only wizard for a legacy workbook. File, mapping and rules live only in this component's state. */
-export function Import(p: ScreenCtx) {
+/** Period-table wizard for a legacy workbook. File, mapping and rules live only in this component's state. */
+function PeriodImport(p: ScreenCtx) {
   const ctx = useCtx(p);
   const [wb, setWb] = useState<Workbook | null>(null);
   const [fileErr, setFileErr] = useState(false);
@@ -169,20 +171,7 @@ export function Import(p: ScreenCtx) {
   const spaceOpts = [{ id: '', name: t('import.noCounterpart') }, ...names.filter((x) => x.id !== tgt)];
 
   return (
-    <div class="dash mg mg-import">
-      <div class="dash-head">
-        <div>
-          <h2 class="dash-title">{t('import.title')}</h2>
-          <p class="dash-period">{t('import.intro')}</p>
-        </div>
-        <div class="dash-head-actions">
-          <Button variant="outline" onClick={() => (history.length > 1 ? history.back() : go('/settings'))}>
-            <Icon name="chevronLeft" />
-            {t('settings.back')}
-          </Button>
-        </div>
-      </div>
-
+    <>
       <div class="dash-row mg-split even">
         <Card title={t('import.file')} subtitle={wb ? t('import.sheets', { n: wb.sheets.length }) : undefined}>
           <div class="field mg-file">
@@ -320,6 +309,37 @@ export function Import(p: ScreenCtx) {
           ) : null}
         </>
       ) : null}
+    </>
+  );
+}
+
+type Kind = 'period' | 'rows';
+
+/** Admin-only import screen: pick the kind of file first, then follow that kind's wizard. */
+export function Import(p: ScreenCtx) {
+  const [kind, setKind] = useState<Kind>('period');
+  return (
+    <div class="dash mg mg-import">
+      <div class="dash-head">
+        <div>
+          <h2 class="dash-title">{t('import.title')}</h2>
+          <p class="dash-period">{kind === 'rows' ? t('import.row.intro') : t('import.intro')}</p>
+        </div>
+        <div class="dash-head-actions">
+          <Button variant="outline" onClick={() => (history.length > 1 ? history.back() : go('/settings'))}>
+            <Icon name="chevronLeft" />
+            {t('settings.back')}
+          </Button>
+        </div>
+      </div>
+      <Segmented
+        class="mg-kind"
+        label={t('import.kind')}
+        value={kind}
+        options={[{ value: 'period', label: t('import.kind.period') }, { value: 'rows', label: t('import.kind.rows') }]}
+        onChange={setKind}
+      />
+      {kind === 'rows' ? <RowImport {...p} /> : <PeriodImport {...p} />}
     </div>
   );
 }
