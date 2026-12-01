@@ -235,7 +235,12 @@
 .txp-tools .txp-search input { padding-left: 40px; }
 .txp-tools select { flex: 1 1 150px; width: auto; min-width: 0; text-overflow: ellipsis; }
 .txp-tools input:focus-visible, .txp-tools select:focus-visible, .txp-bulk select:focus-visible { outline: 2px solid var(--blue); outline-offset: 1px; }
-.txp .txp-select { flex: none; }
+.txp .txp-select, .txp .txp-export { flex: none; }
+.txp-list-head { flex-wrap: wrap; gap: 8px 12px; }
+.txp-list-head .k-card-action { flex-wrap: wrap; }
+.txp-xl-confirm { margin: 0 0 16px; padding: 16px; border-radius: 14px; border-color: color-mix(in srgb, var(--gold) 55%, var(--line)); background: color-mix(in srgb, var(--gold) 8%, var(--card)); color: var(--ink); }
+.txp-xl-confirm p { margin: 0; }
+.txp-xl-confirm .row { margin-top: 12px; }
 .txp-bulk { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: -4px 0 16px; padding: 10px 12px; border-radius: 12px; background: color-mix(in srgb, var(--blue) 8%, transparent); }
 .txp-bulk select { flex: 0 1 260px; width: auto; min-width: 0; }
 .txp-bulk-n { font-weight: 600; }

@@ -5,7 +5,9 @@ import type { Category, ID, SpaceState } from '../../domain/types';
 import { t, tn } from '../../i18n';
 import { useRangeState } from '../components/PeriodControl';
 import { personName, spaceName, useCtx, userSpaceIds, type ScreenCtx } from '../ctx';
+import { exportRows, rowsFileName } from '../../export/rows';
 import { deleteRows } from '../deleteRows';
+import { downloadBlob } from '../download';
 import { fmtDate } from '../format';
 import { useBreakpoint, useScope } from '../hooks';
 import { Icon, type IconName } from '../icons';
@@ -16,6 +18,7 @@ import { Modal } from '../kit/Modal';
 import { Sheet } from '../kit/Sheet';
 import { Table, type Column } from '../kit/Table';
 import { go, useRoute } from '../router';
+import { useApp } from '../store';
 import { TxDialog, TxEdit, TxForm, validDate } from './TxForm';
 
 type Kind = 'expense' | 'income' | 'transfer' | 'exchange';
@@ -150,6 +153,7 @@ export function Transactions(p: ScreenCtx) {
   const route = useRoute();
   const { spaceIds } = useScope(p.session);
   const bp = useBreakpoint();
+  const app = useApp();
   const single = spaceIds.length === 1 ? spaceIds[0] : null;
   const startDay = (single && ctx?.engine.state(single).meta?.periodStartDay) || 1;
   // period or custom dates, kept in the URL (?p=, ?from=&to=, ?date=); hash-only links apply again on the open page
@@ -171,6 +175,9 @@ export function Transactions(p: ScreenCtx) {
   const [delProgress, setDelProgress] = useState<{ done: number; total: number } | null>(null);
   const [delErr, setDelErr] = useState(false);
   const delBusy = useRef(false);
+  // Excel export of the listed rows; on a shared computer (not trusted) a confirm comes first
+  const [xlConfirm, setXlConfirm] = useState(false);
+  const [xlErr, setXlErr] = useState(false);
   // links into an open page (category) change only the hash: apply them again
   useEffect(() => {
     setFCat(route.query.category ?? '');
@@ -206,6 +213,16 @@ export function Transactions(p: ScreenCtx) {
   const members = new Map<ID, string>();
   for (const s of states.values()) for (const m of s.meta?.members ?? []) if (!members.has(m.userId)) members.set(m.userId, m.displayName);
   const memberName = (id: ID) => personName(members.get(id));
+  const exportList = () => {
+    setXlConfirm(false);
+    try {
+      const catName = (r: Row) => (r.kind === 'expense' ? (catOf(r)?.name ?? t('tx.uncategorized')) : r.kind === 'income' ? (catOf(r)?.name ?? '') : '');
+      downloadBlob(exportRows(rows, { space: (r) => nameOf(r.spaceId), category: catName, member: (r) => memberName(r.enteredBy) }), rowsFileName(from, to));
+      setXlErr(false);
+    } catch {
+      setXlErr(true);
+    }
+  };
   const visibleTo = (spaceId: ID) => (stateOf(spaceId).meta?.members ?? []).map((m) => m.displayName).join(', ');
   const catOf = (r: Row): Category | undefined => (r.kind !== 'income' && r.categoryId ? stateOf(r.spaceId).category[r.categoryId] : undefined);
   const catsOf = (id: ID) => Object.values(stateOf(id).category).filter((c) => !c.archived);
@@ -539,6 +556,10 @@ export function Transactions(p: ScreenCtx) {
         <header class="k-card-head txp-list-head">
           <h2 class="k-card-title">{t('tx.subtitle', { n: rows.length })}</h2>
           <div class="k-card-action">
+            <Button variant="outline" class="txp-export" onClick={() => (app.settings.mode === 'trusted' ? exportList() : setXlConfirm(true))}>
+              <Icon name="download" size={18} />
+              <span>{t('tx.export')}</span>
+            </Button>
             <Button
               variant={selecting ? 'primary' : 'outline'}
               class="txp-select"
@@ -551,6 +572,16 @@ export function Transactions(p: ScreenCtx) {
             </Button>
           </div>
         </header>
+        {xlConfirm ? (
+          <div class="note txp-xl-confirm" role="alertdialog" aria-label={t('settings.downloadWarnTitle')}>
+            <p>{t('settings.downloadWarn')}</p>
+            <div class="row">
+              <Button onClick={exportList}>{t('settings.downloadAnyway')}</Button>
+              <Button variant="outline" onClick={() => setXlConfirm(false)}>{t('common.cancel')}</Button>
+            </div>
+          </div>
+        ) : null}
+        {xlErr ? <p class="error" role="alert">{t('tx.exportFailed')}</p> : null}
         <div class="txp-tools" role="search">
           <label class="txp-search">
             <Icon name="search" size={18} />

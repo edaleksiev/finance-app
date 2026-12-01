@@ -28,7 +28,10 @@ export interface RangeState {
 }
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
-const isDate = (s: string) => DATE_RE.test(s) && !Number.isNaN(Date.parse(s + 'T00:00:00Z')) && new Date(s + 'T00:00:00Z').toISOString().startsWith(s);
+/** Usable years: while typing a year, "0002-03-15" is already a real date, which must stay a draft. */
+const MIN_YEAR = 2000;
+const MAX_YEAR = 2100;
+const isDate = (s: string) => DATE_RE.test(s) && Number(s.slice(0, 4)) >= MIN_YEAR && Number(s.slice(0, 4)) <= MAX_YEAR && !Number.isNaN(Date.parse(s + 'T00:00:00Z')) && new Date(s + 'T00:00:00Z').toISOString().startsWith(s);
 
 /** A from/to pair that may be applied: dates (or '' when open ends are allowed), from ≤ to. */
 function check(from: string, to: string, openEnds: boolean): 'ok' | 'order' | 'incomplete' {

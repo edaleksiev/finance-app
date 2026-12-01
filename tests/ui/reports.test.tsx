@@ -113,6 +113,11 @@ describe('report ranges (pure)', () => {
     expect(checkCustom('2026-03-02', '2026-03-01')).toBe('order');
     expect(checkCustom('2023-01-01', '2025-12-31')).toBeNull();
     expect(checkCustom('2023-01-01', '2026-01-02')).toBe('tooLong');
+    // typing a year digit by digit passes through valid-looking dates far outside the usable years
+    expect(checkCustom('0002-03-15', '0002-03-20')).toBe('invalid');
+    expect(checkCustom('1999-12-31', '2000-01-05')).toBe('invalid');
+    expect(checkCustom('2100-12-30', '2101-01-01')).toBe('invalid');
+    expect(checkCustom('2000-01-01', '2100-12-31')).toBe('tooLong');
   });
 
   it('year over year: 12 + 12 points per currency, no NaN', () => {

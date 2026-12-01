@@ -2,7 +2,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/preact';
 import { Transactions } from '../../src/ui/screens/Transactions';
-import { resetStoreForTests, setScope } from '../../src/ui/store';
+import { chooseMode, resetStoreForTests, setScope } from '../../src/ui/store';
+import { readWorkbook } from '../../src/import/excel';
 import { setLang } from '../../src/i18n';
 import { personName, type ScreenSession } from '../../src/ui/ctx';
 import { fakeEngine, metaEv, put, session } from './fake';
@@ -465,6 +466,68 @@ describe('Transactions: authors who are not members', () => {
     expect(screen.getByText('old')).toBeTruthy();
     location.hash = '#/transactions?p=0';
     await waitFor(() => expect(screen.queryByText('old')).toBeNull());
+  });
+});
+
+describe('Transactions: Export to Excel', () => {
+  const grab = () => {
+    const blobs: Blob[] = [];
+    const names: string[] = [];
+    (URL as unknown as { createObjectURL: (b: Blob) => string }).createObjectURL = (b) => (blobs.push(b), 'blob:x');
+    (URL as unknown as { revokeObjectURL: () => void }).revokeObjectURL = () => undefined;
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) {
+      names.push(this.download);
+    });
+    return { blobs, names };
+  };
+  it('trusted device: downloads at once exactly the listed rows (search applies)', async () => {
+    chooseMode('trusted');
+    const { engine } = setup();
+    const out = grab();
+    view(engine);
+    fireEvent.input(screen.getByRole('searchbox'), { target: { value: 'second' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Export to Excel' }));
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    expect(out.blobs.length).toBe(1);
+    expect(out.names[0]).toBe('transactions_2026-11-01_2026-11-30.xlsx');
+    const rows = (await readWorkbook(out.blobs[0])).sheets[0].rows;
+    expect(rows[0][0]).toBe('Date');
+    expect(rows[1]).toEqual(['2026-11-05', 'Expense', 'Space 1', 'Uncategorized', 'second', -20, 'USD', 'User B']);
+    expect(rows.filter((r) => r[0] && String(r[0]).startsWith('2026')).length).toBe(1);
+  });
+  it('ephemeral mode asks first and writes the file only after confirming', async () => {
+    chooseMode('ephemeral');
+    const { engine } = setup();
+    const out = grab();
+    view(engine);
+    fireEvent.click(screen.getByRole('button', { name: 'Export to Excel' }));
+    expect(screen.getByRole('alertdialog').textContent).toContain('not encrypted');
+    expect(out.blobs.length).toBe(0);
+    fireEvent.click(screen.getByRole('button', { name: 'Download anyway' }));
+    expect(out.blobs.length).toBe(1);
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+  });
+});
+
+describe('Transactions: date input while typing the year', () => {
+  it('applies a custom date only once the year is 2000-2100; earlier drafts stay incomplete', () => {
+    const { engine } = setup();
+    location.hash = '#/transactions?from=2026-11-01&to=2026-11-30';
+    view(engine);
+    const from = screen.getByLabelText('From') as HTMLInputElement;
+    for (const draft of ['0002-11-01', '0020-11-01', '0202-11-01']) {
+      fireEvent.input(from, { target: { value: draft } });
+      expect(location.hash).toBe('#/transactions?from=2026-11-01&to=2026-11-30');
+      expect(from.value).toBe(draft);
+    }
+    fireEvent.input(from, { target: { value: '2025-11-01' } });
+    expect(location.hash).toBe('#/transactions?from=2025-11-01&to=2026-11-30');
+  });
+  it('a URL with an out-of-range year is not applied', () => {
+    const { engine } = setup();
+    location.hash = '#/transactions?from=0002-11-01&to=2026-11-30';
+    view(engine);
+    expect(screen.getByTestId('period')).toBeTruthy(); // period mode, not custom
   });
 });
 

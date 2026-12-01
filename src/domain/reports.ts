@@ -31,9 +31,12 @@ const prevMonth = (ym: string) => {
 
 export type CustomError = 'invalid' | 'order' | 'tooLong';
 
-/** Validates a custom range: real dates, from <= to, at most MAX_RANGE_DAYS days. */
+/** Usable years of a custom range (a year typed digit by digit passes through dates like 0002-03-15). */
+const yearOk = (d: string) => Number(d.slice(0, 4)) >= 2000 && Number(d.slice(0, 4)) <= 2100;
+
+/** Validates a custom range: real dates in the years 2000–2100, from <= to, at most MAX_RANGE_DAYS days. */
 export function checkCustom(from: unknown, to: unknown): CustomError | null {
-  if (!isIsoDate(from) || !isIsoDate(to)) return 'invalid';
+  if (!isIsoDate(from) || !isIsoDate(to) || !yearOk(from) || !yearOk(to)) return 'invalid';
   if (from > to) return 'order';
   if (rangeDays({ from, to }) > MAX_RANGE_DAYS) return 'tooLong';
   return null;
