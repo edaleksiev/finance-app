@@ -649,3 +649,70 @@ describe('Transactions select all and bulk delete', () => {
     expect(document.body.textContent).not.toContain('Space 1: ');
   });
 });
+
+describe('Transactions bulk fixes', () => {
+  const enter = () => fireEvent.click(screen.getByRole('button', { name: 'Select' }));
+  const box = (id: string) => within(screen.getByTestId(`tx-${id}`)).getByRole('checkbox') as HTMLInputElement;
+  const two = () =>
+    fakeEngine({
+      s1: [
+        metaEv({ id: 's1', name: 'Space 1', currencies: ['USD'], baseCurrency: 'USD', periodStartDay: 1, members }),
+        put('category', 'c1', { name: 'Food', icon: 'F', color: '#fff' }),
+        tx('a1', '2026-11-02', 1000, { categoryId: 'c1' }),
+        put('transfer', 'o1', { transferId: 'T', direction: 'out', counterpartSpaceId: 's2', date: '2026-11-04', amount: 500, currency: 'USD', enteredBy: 'u1' }),
+      ],
+      s2: [
+        metaEv({ id: 's2', name: 'Space 2', currencies: ['USD'], baseCurrency: 'USD', periodStartDay: 1, members }),
+        put('category', 'k1', { name: 'Food', icon: 'F', color: '#fff' }),
+        tx('b1', '2026-11-03', 2000),
+        put('transfer', 'i1', { transferId: 'T', direction: 'in', counterpartSpaceId: 's1', date: '2026-11-04', amount: 500, currency: 'USD', enteredBy: 'u1' }),
+      ],
+    });
+  const s12 = () => session(['s1', 's2']);
+
+  it('a stale delete error is gone when the dialog is reopened', async () => {
+    const { engine, failAttempts } = two();
+    failAttempts(1);
+    view(engine, s12());
+    enter();
+    fireEvent.click(box('a1'));
+    fireEvent.click(screen.getByRole('button', { name: 'Delete selected' }));
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Delete 1 items' }));
+    await within(screen.getByRole('dialog')).findByRole('alert');
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Cancel' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Delete selected' }));
+    const dlg = screen.getByRole('dialog');
+    expect(within(dlg).queryByRole('alert')).toBeNull();
+    expect(within(dlg).queryByRole('button', { name: 'Retry' })).toBeNull();
+  });
+
+  it('a transfer leg hidden by a filter is listed in the dialog and counted per space', () => {
+    const { engine } = two();
+    view(engine, s12());
+    fireEvent.change(screen.getByLabelText('Space'), { target: { value: 's1' } });
+    enter();
+    fireEvent.click(box('o1'));
+    fireEvent.click(screen.getByRole('button', { name: 'Delete selected' }));
+    const txt = screen.getByRole('dialog').textContent ?? '';
+    expect(txt).toContain('1 items will be deleted');
+    expect(txt).toContain('+1 linked transfer legs in other spaces will also be deleted: Space 2');
+    expect(txt).toContain('Space 1: 1');
+    expect(txt).toContain('Space 2: 1');
+    expect(txt).toContain('0,00 USD'); // both legs counted: the signed total nets out
+  });
+
+  it('a chosen category never carries over to another space', async () => {
+    const { engine, calls } = two();
+    view(engine, s12());
+    enter();
+    fireEvent.click(box('a1'));
+    fireEvent.change(screen.getByLabelText('Set category'), { target: { value: 'c1' } });
+    fireEvent.click(box('a1')); // nothing selected
+    fireEvent.click(box('b1')); // expense of the other space
+    expect((screen.getByLabelText('Set category') as HTMLSelectElement).value).toBe('');
+    expect((screen.getByRole('button', { name: 'Apply' }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
+    await new Promise((r) => setTimeout(r, 0));
+    expect(calls.length).toBe(0);
+  });
+});

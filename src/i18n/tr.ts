@@ -193,6 +193,7 @@ export const tr: Record<keyof typeof en, string> = {
   'tx.bulkDelBackup': 'Önce yedek indir',
   'tx.bulkDelProgress': '{done} / {total} siliniyor…',
   'tx.bulkDelFailed': 'Hepsi silinemedi. Kalan kayıtlar ({n}) seçili durumda.',
+  'tx.bulkDelLinked': '+{n} bağlı transfer kaydı da silinecek (diğer alanlar: {spaces})',
   'tx.bulkDelRetry': 'Yeniden dene',
   'tx.bulkDelConfirm': '{n} kaydı sil',
 

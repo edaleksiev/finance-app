@@ -246,6 +246,8 @@ export function Transactions(p: ScreenCtx) {
   const expenseSpaces = new Set(pickedExpenses.map((x) => x.spaceId));
   const bulkSpace = pickedExpenses[0]?.spaceId ?? single ?? (fSpace || undefined);
   const bulkCats = bulkSpace ? catsOf(bulkSpace) : [];
+  // a chosen category counts only while it belongs to the space of the selected expenses
+  const catId = bulkCats.some((c) => c.id === bulkCat) ? bulkCat : '';
   const catBlocked = expenseSpaces.size > 1 || (picked.size > 0 && pickedExpenses.length === 0);
   const allPicked = rows.length > 0 && rows.every((r) => picked.has(r.key));
   const toggleAll = () => setPicked(allPicked ? new Map() : new Map(rows.map((r) => [r.key, r] as const)));
@@ -258,12 +260,12 @@ export function Transactions(p: ScreenCtx) {
       return n;
     });
   const applyBulk = async () => {
-    if (!bulkCat || catBlocked || bulkBusy.current) return;
+    if (!catId || catBlocked || bulkBusy.current) return;
     bulkBusy.current = true;
     setBulkErr(false);
     try {
       for (const r of pickedExpenses) {
-        await engine.record(r.spaceId, { op: 'patch', type: 'tx', key: r.id, data: { categoryId: bulkCat } });
+        await engine.record(r.spaceId, { op: 'patch', type: 'tx', key: r.id, data: { categoryId: catId } });
         setPicked((s) => {
           const n = new Map(s);
           n.delete(r.key);
@@ -280,7 +282,9 @@ export function Transactions(p: ScreenCtx) {
 
   // ---- bulk delete (the not yet deleted rows stay selected on failure; a retry continues)
   const closeDel = () => {
-    if (!delBusy.current) setDelOpen(false);
+    if (delBusy.current) return;
+    setDelOpen(false);
+    setDelErr(false);
   };
   const runDelete = async () => {
     if (delBusy.current || picked.size === 0) return;
@@ -302,6 +306,7 @@ export function Transactions(p: ScreenCtx) {
   const delSummary = () => {
     const perSpace = new Map<ID, number>();
     const totals: Sums = {};
+    const linked = new Map<ID, number>();
     let lo = '';
     let hi = '';
     for (const r of pickedRows) {
@@ -313,8 +318,22 @@ export function Transactions(p: ScreenCtx) {
         if (r.toCurrency && r.toAmount !== undefined) addTo(totals, r.toCurrency, r.toAmount);
       } else addTo(totals, r.currency, negative(r) ? -r.amount : r.amount);
     }
+    // the other leg of a picked transfer is deleted with it, even when a filter hides it
+    const seen = new Set<string>();
+    for (const r of pickedRows) {
+      if (r.kind !== 'transfer' || !r.counterpartSpaceId || !r.transferId) continue;
+      const other = Object.values(stateOf(r.counterpartSpaceId).transfer).find((l) => l.transferId === r.transferId);
+      const k = other ? `${r.counterpartSpaceId}:${other.id}` : '';
+      if (!other || picked.has(k) || seen.has(k)) continue;
+      seen.add(k);
+      linked.set(r.counterpartSpaceId, (linked.get(r.counterpartSpaceId) ?? 0) + 1);
+      perSpace.set(r.counterpartSpaceId, (perSpace.get(r.counterpartSpaceId) ?? 0) + 1);
+      if (!lo || other.date < lo) lo = other.date;
+      if (!hi || other.date > hi) hi = other.date;
+      addTo(totals, other.currency, other.direction === 'out' ? -other.amount : other.amount);
+    }
     const cur = Object.entries(totals).sort(([a], [b]) => (a === baseCur ? -1 : b === baseCur ? 1 : a.localeCompare(b)));
-    return { perSpace: [...perSpace], cur, lo, hi };
+    return { perSpace: [...perSpace], cur, lo, hi, linked: [...linked] };
   };
 
   // ---- add form, driven by the route (?add=1, ?date=)
@@ -564,7 +583,7 @@ export function Transactions(p: ScreenCtx) {
         {selecting ? (
           <div class="txp-bulk">
             <span class="txp-bulk-n">{t('tx.selected', { n: picked.size })}</span>
-            <select aria-label={t('tx.setCategory')} value={bulkCat} disabled={catBlocked} onChange={(e) => setBulkCat(e.currentTarget.value)}>
+            <select aria-label={t('tx.setCategory')} value={catId} disabled={catBlocked} onChange={(e) => setBulkCat(e.currentTarget.value)}>
               <option value="">{t('tx.chooseCategory')}</option>
               {bulkCats.map((c) => (
                 <option key={c.id} value={c.id}>
@@ -572,7 +591,7 @@ export function Transactions(p: ScreenCtx) {
                 </option>
               ))}
             </select>
-            <Button disabled={!bulkCat || catBlocked || picked.size === 0} onClick={() => void applyBulk()}>
+            <Button disabled={!catId || catBlocked || picked.size === 0} onClick={() => void applyBulk()}>
               {t('tx.apply')}
             </Button>
             {catBlocked ? <span class="txp-bulk-hint">{t('tx.bulkOneSpace')}</span> : null}
@@ -580,7 +599,10 @@ export function Transactions(p: ScreenCtx) {
             <Button variant="outline" disabled={rows.length === 0} onClick={toggleAll}>
               {allPicked ? t('tx.clearSelection') : t('tx.selectAll', { n: rows.length })}
             </Button>
-            <Button class="danger" disabled={picked.size === 0} onClick={() => setDelOpen(true)}>
+            <Button class="danger" disabled={picked.size === 0} onClick={() => {
+                setDelErr(false);
+                setDelOpen(true);
+              }}>
               {t('tx.deleteSelected')}
             </Button>
           </div>
@@ -613,7 +635,7 @@ export function Transactions(p: ScreenCtx) {
         busy={delProgress}
         failed={delErr}
         n={picked.size}
-        summary={delOpen ? delSummary() : { perSpace: [], cur: [], lo: '', hi: '' }}
+        summary={delOpen ? delSummary() : { perSpace: [], cur: [], lo: '', hi: '', linked: [] }}
         nameOf={nameOf}
         fmt={fmt}
         onConfirm={() => void runDelete()}
@@ -646,14 +668,14 @@ function BulkDeleteDialog(p: {
   busy: { done: number; total: number } | null;
   failed: boolean;
   n: number;
-  summary: { perSpace: [ID, number][]; cur: [string, Minor][]; lo: string; hi: string };
+  summary: { perSpace: [ID, number][]; cur: [string, Minor][]; lo: string; hi: string; linked: [ID, number][] };
   nameOf: (id: ID) => string;
   fmt: (v: Minor, c: Currency) => string;
   onConfirm: () => void;
 }) {
   const bp = useBreakpoint();
   const Box = bp === 'phone' ? Sheet : Modal;
-  const { perSpace, cur, lo, hi } = p.summary;
+  const { perSpace, cur, lo, hi, linked } = p.summary;
   const day = (d: string) => (d ? fmtDate(d, { day: 'numeric', month: 'short', year: 'numeric' }) : '');
   return (
     <Box open={p.open} title={t('tx.bulkDelTitle')} onClose={p.onClose} dismissible={!p.busy} class="txp-deldlg">
@@ -664,6 +686,11 @@ function BulkDeleteDialog(p: {
             <li key={id}>{t('tx.bulkDelSpace', { space: p.nameOf(id), n })}</li>
           ))}
         </ul>
+        {linked.length > 0 ? (
+          <p class="txp-del-linked">
+            {t('tx.bulkDelLinked', { n: linked.reduce((a, [, c]) => a + c, 0), spaces: linked.map(([id]) => p.nameOf(id)).join(', ') })}
+          </p>
+        ) : null}
         <p class="txp-del-range">{t('tx.bulkDelRange', { from: day(lo), to: day(hi) })}</p>
         <div>
           <p class="txp-del-label">{t('tx.bulkDelTotals')}</p>

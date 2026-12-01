@@ -191,6 +191,7 @@ export const en = {
   'tx.bulkDelBackup': 'Download a backup first',
   'tx.bulkDelProgress': 'Deleting {done} of {total}…',
   'tx.bulkDelFailed': 'Not everything could be deleted. The remaining items ({n}) are still selected.',
+  'tx.bulkDelLinked': '+{n} linked transfer legs in other spaces will also be deleted: {spaces}',
   'tx.bulkDelRetry': 'Retry',
   'tx.bulkDelConfirm': 'Delete {n} items',
 
