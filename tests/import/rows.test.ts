@@ -1,14 +1,17 @@
+// Date cells must not depend on the device's time zone; also run with TZ=America/New_York and TZ=Europe/Istanbul.
+process.env.TZ ??= 'Europe/Istanbul';
 import { describe, expect, it } from 'vitest';
 import type { Cell } from '../../src/import/excel';
 import { deterministicId } from '../../src/import/excel';
 import {
-  commitRowImport, detectRowColumns, fileCategories, parseRowSheet, planRowImport,
+  commitRowImport, detectRowColumns, rowAmount, rowDate, fileCategories, parseRowSheet, planRowImport,
   type CategoryChoice, type ParsedRow, type RowColumns,
 } from '../../src/import/rows';
 import { fakeEngine, metaEv, put } from '../ui/fake';
 
 const SP = 'space-1';
-const d = (y: number, m: number, day: number) => new Date(y, m - 1, day);
+/** what the reader returns for a date cell: the sheet's wall-clock value as a UTC instant */
+const d = (y: number, m: number, day: number, h = 0, min = 0) => new Date(Date.UTC(y, m - 1, day, h, min));
 const meta = (currencies = ['EUR', 'USD']) => metaEv({ id: SP, name: 'S1', currencies, baseCurrency: currencies[0], periodStartDay: 1, members: [] });
 
 const EN: Cell[][] = [
@@ -36,16 +39,53 @@ describe('detectRowColumns', () => {
     expect(detectRowColumns(EN)).toEqual({ headerRow: 2, date: 0, amount: 2, note: 1, currency: 3, category: 4 });
   });
   it('Turkish header', () => {
-    expect(detectRowColumns([['TARİH', 'AÇIKLAMA', 'Tutar', 'Para Birimi', 'Kategori']])).toEqual({ headerRow: 0, date: 0, amount: 2, note: 1, currency: 3, category: 4 });
+    expect(detectRowColumns([['TARİH', 'AÇIKLAMA', 'Tutar', 'Para Birimi', 'Kategori'], ['19.01.2024', 'Bakery', '-4,20', 'TRY', '']])).toEqual({ headerRow: 0, date: 0, amount: 2, note: 1, currency: 3, category: 4 });
   });
   it('German header, optional columns missing', () => {
-    expect(detectRowColumns([['x'], ['Buchungstag', 'Valuta', 'Verwendungszweck', 'Betrag', 'Währung']])).toEqual({ headerRow: 1, date: 0, amount: 3, note: 2, currency: 4, category: null });
+    expect(detectRowColumns([['x'], ['Buchungstag', 'Valuta', 'Verwendungszweck', 'Betrag', 'Währung'], [d(2024, 1, 19), d(2024, 1, 19), 'Bakery', -4.2, 'EUR']])).toEqual({ headerRow: 1, date: 0, amount: 3, note: 2, currency: 4, category: null });
   });
   it('null without date and amount headers, or beyond the first 20 rows', () => {
     expect(detectRowColumns([['Name', 'Value']])).toBeNull();
     const late: Cell[][] = Array.from({ length: 20 }, () => ['x']);
-    late.push(['Date', 'Amount']);
+    late.push(['Date', 'Amount'], ['2024-01-01', 5]);
     expect(detectRowColumns(late)).toBeNull();
+  });
+  it('matches whole words only and needs a data row below', () => {
+    expect(detectRowColumns([['Last update', 'Amount'], ['2024-01-01', 5]])).toBeNull();
+    expect(detectRowColumns([['Date', 'Amount'], ['no data', 'here']])).toBeNull();
+    expect(detectRowColumns([['Date', 'Amount'], [null, null], ['Opening balance', null], ['2024-01-01', '-4,20']])).toMatchObject({ headerRow: 0 });
+  });
+  it('skips a title row above the real header', () => {
+    const rows: Cell[][] = [
+      ['Statement date', 'Opening amount', null],
+      ['Date', 'Description', 'Amount'],
+      ['2024-01-02', 'Bakery', '-4,20'],
+    ];
+    expect(detectRowColumns(rows)).toEqual({ headerRow: 1, date: 0, amount: 2, note: 1, currency: null, category: null });
+  });
+});
+
+describe('rowDate / rowAmount', () => {
+  it('date cells use the UTC calendar day of the reader output, whatever the device time zone', () => {
+    expect(rowDate(new Date(Date.UTC(2024, 0, 31, 22, 30)))).toBe('2024-01-31');
+    expect(rowDate(new Date(Date.UTC(2024, 0, 31, 21, 30)))).toBe('2024-01-31');
+    expect(rowDate(new Date(Date.UTC(2024, 0, 31)))).toBe('2024-01-31');
+    expect(rowDate(new Date(Date.UTC(2024, 0, 31, 23, 59, 59, 900)))).toBe('2024-02-01'); // serial rounding to the next minute
+    expect(rowDate(new Date(Date.UTC(2024, 0, 30, 23, 59, 59, 990)))).toBe('2024-01-31');
+    expect(rowDate(new Date(NaN))).toBeNull();
+  });
+  it('day-first string dates', () => {
+    expect(rowDate('03/04/2024')).toBe('2024-04-03');
+    expect(rowDate('3.4.2024')).toBe('2024-04-03');
+    expect(rowDate('2024-04-03 10:15')).toBe('2024-04-03');
+  });
+  it('signed amounts with currency symbols, codes, unicode minus, trailing minus and parentheses', () => {
+    const cases: [string, number | null][] = [
+      ['-€8,05', -805], ['−€8,05', -805], ['€−8,05', -805], ['(8,05)', -805], ['(€ 8,05)', -805], ['€ -8,05', -805], ['-8,05 €', -805],
+      ['EUR -1.234,56', -123456], ['8,05-', -805], ['−8,05', -805], ['+12', 1200], ['1,234.50 USD', 123450], ['tl 5', 500],
+      ['Total5', null], ['Ref 12', null], ['12 abc', null], ['--5', null], ['-(5)', null], ['(-5)', null], ['-5-', null], ['', null], ['€', null],
+    ];
+    for (const [input, want] of cases) expect([input, rowAmount(input)]).toEqual([input, want]);
   });
 });
 
@@ -196,6 +236,22 @@ describe('commitRowImport', () => {
     expect(engine.state(SP).tx[key1]).toMatchObject({ amount: 420, note: 'Bakery', imported: true });
     expect(await commitRowImport(engine, plan, { spaceId: SP })).toEqual({ recorded: 0, existing: 1, total: 1, failed: false });
     expect(Object.values(engine.state(SP).tx)).toHaveLength(1);
+  });
+
+  it('does not reuse or un-archive an archived category at the deterministic id', async () => {
+    const catKey = await deterministicId(`rowcat|${SP}|food`);
+    const { engine } = fakeEngine({ [SP]: [meta(), put('category', catKey, { name: 'Food', icon: 'x', color: '#000', archived: true })] });
+    const plan = planRowImport([row('2024-01-05', -420, 'Bakery', 'Food')], opts({ Food: { kind: 'new', name: 'Food' } }));
+    expect(await commitRowImport(engine, plan, { spaceId: SP })).toEqual({ recorded: 1, existing: 0, total: 1, failed: false });
+    const st = engine.state(SP);
+    expect(st.category[catKey].archived).toBe(true);
+    const key1 = await deterministicId(`rowcat|${SP}|food#1`);
+    expect(st.category[key1]).toMatchObject({ name: 'Food' });
+    expect(st.category[key1].archived).toBeUndefined();
+    expect(Object.values(st.tx)[0].categoryId).toBe(key1);
+    // a re-run reuses the #1 category
+    expect(await commitRowImport(engine, plan, { spaceId: SP })).toEqual({ recorded: 0, existing: 1, total: 1, failed: false });
+    expect(Object.values(engine.state(SP).category)).toHaveLength(2);
   });
 
   it('re-creates a deleted new category under a #1 id', async () => {

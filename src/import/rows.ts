@@ -1,7 +1,7 @@
 import { parseAmount, type Minor } from '../core/money';
 import type { Category, ID, SpaceState, Tx } from '../domain/types';
 import type { ScreenEngine } from '../ui/ctx';
-import { deterministicId, headerDate, type Cell, type CommitResult } from './excel';
+import { deterministicId, type Cell, type CommitResult } from './excel';
 
 /** Column indices (0-based) of a transaction list; `headerRow` is the row holding the column names. */
 export interface RowColumns { headerRow: number; date: number; amount: number; note: number | null; currency: number | null; category: number | null }
@@ -51,29 +51,48 @@ const FOLDED = Object.fromEntries(Object.entries(WORDS).map(([k, ws]) => [k, ws.
 
 const textOf = (c: Cell | undefined): string => {
   if (c === null || c === undefined) return '';
-  if (c instanceof Date) return headerDate(c) ?? '';
+  if (c instanceof Date) return dateCellDay(c) ?? '';
   return String(c).trim();
 };
 
-/** Finds the header row (first ~20 rows) holding a date-like and an amount-like column name. */
+const MAX_CONFIRM_ROWS = 5;
+const escapeRe = (w: string) => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+/** A header word matches at the start of a word of the cell ("Amount (EUR)", "Para birimi"), never inside one ("update"). */
+const WORD_RE = Object.fromEntries(
+  Object.entries(FOLDED).map(([k, ws]) => [k, new RegExp(`(?:^|[^\\p{L}\\p{N}])(?:${ws.map(escapeRe).join('|')})`, 'u')]),
+) as Record<Field, RegExp>;
+
+function headerCandidate(row: Cell[] | undefined): Omit<RowColumns, 'headerRow'> | null {
+  const cells = (row ?? []).map((c) => (typeof c === 'string' ? fold(c.trim()) : ''));
+  const used = new Set<number>();
+  const find = (f: Field): number | null => {
+    const i = cells.findIndex((t, i) => t !== '' && !used.has(i) && WORD_RE[f].test(t));
+    if (i < 0) return null;
+    used.add(i);
+    return i;
+  };
+  // order matters: specific columns claim their cell before the broader note words ("text") can
+  const date = find('date');
+  const amount = find('amount');
+  if (date === null || amount === null) return null;
+  const currency = find('currency');
+  const category = find('category');
+  const note = find('note');
+  return { date, amount, note, currency, category };
+}
+
+/**
+ * Finds the header row (first ~20 rows) holding a date-like and an amount-like column name, confirmed by a data row
+ * below it (within a few rows, before any further header-like row) with a valid date and amount in those columns.
+ */
 export function detectRowColumns(rows: Cell[][]): RowColumns | null {
   for (let r = 0; r < Math.min(rows.length, MAX_HEADER_SCAN); r++) {
-    const cells = (rows[r] ?? []).map((c) => (typeof c === 'string' ? fold(c.trim()) : ''));
-    const used = new Set<number>();
-    const find = (f: Field): number | null => {
-      const i = cells.findIndex((t, i) => t !== '' && !used.has(i) && FOLDED[f].some((w) => t.includes(w)));
-      if (i < 0) return null;
-      used.add(i);
-      return i;
-    };
-    // order matters: specific columns claim their cell before the broader note words ("text") can
-    const date = find('date');
-    const amount = find('amount');
-    if (date === null || amount === null) continue;
-    const currency = find('currency');
-    const category = find('category');
-    const note = find('note');
-    return { headerRow: r, date, amount, note, currency, category };
+    const c = headerCandidate(rows[r]);
+    if (!c) continue;
+    for (let k = r + 1; k < Math.min(rows.length, r + 1 + MAX_CONFIRM_ROWS); k++) {
+      if (headerCandidate(rows[k])) break; // a title row above the real header
+      if (rowDate(rows[k]?.[c.date]) && rowAmount(rows[k]?.[c.amount]) !== null) return { headerRow: r, ...c };
+    }
   }
   return null;
 }
@@ -85,9 +104,23 @@ function validYmd(y: number, m: number, d: number): string | null {
   return `${pad(y, 4)}-${pad(m)}-${pad(d)}`;
 }
 
-/** Date cell (local calendar day), 'YYYY-MM-DD', 'DD.MM.YYYY' or 'DD/MM/YYYY' (a trailing time is ignored). */
+/**
+ * The reader returns date cells as UTC instants of the sheet's wall-clock value, so the calendar day is the UTC day
+ * (rounded to the minute against serial rounding); local parts would shift it by the device's time zone.
+ */
+function dateCellDay(c: Date): string | null {
+  const t = c.getTime();
+  if (Number.isNaN(t)) return null;
+  const d = new Date(Math.round(t / 60000) * 60000);
+  return validYmd(d.getUTCFullYear(), d.getUTCMonth() + 1, d.getUTCDate());
+}
+
+/**
+ * Date cell, 'YYYY-MM-DD', 'DD.MM.YYYY' or 'DD/MM/YYYY' (a trailing time is ignored).
+ * Slash dates are read day-first, as in the en/tr/de bank files this import is for (never US month-first).
+ */
 export function rowDate(c: Cell | undefined): string | null {
-  if (c instanceof Date) return headerDate(c);
+  if (c instanceof Date) return dateCellDay(c);
   if (typeof c !== 'string') return null;
   const s = c.trim();
   let m = /^(\d{4})-(\d{2})-(\d{2})(?:[ T].*)?$/.exec(s);
@@ -97,17 +130,28 @@ export function rowDate(c: Cell | undefined): string | null {
   return null;
 }
 
-/** Signed minor units: numbers as-is, strings like "-8,05", "1.234,56", "1,234.50", "+12", "-4,20 EUR". */
+const CURRENCY_TOKEN = '(?:[€$£₺]|EUR|USD|GBP|CHF|TRY|TL|JPY|CAD|AUD|SEK|NOK|DKK|PLN|CZK|HUF|RON|BGN|RUB|CNY)';
+const AMOUNT_RE = new RegExp(`^([-−+]?)${CURRENCY_TOKEN}?([-−+]?)([0-9.,]+)([-−]?)${CURRENCY_TOKEN}?([-−]?)$`, 'i');
+
+/**
+ * Signed minor units: numbers as-is; strings like "-8,05", "1.234,56", "1,234.50", "−€8,05", "€ -8,05", "8,05-",
+ * "EUR -1.234,56" or "(8,05)" (negative). Only a currency symbol/code may accompany the number ("Ref 12" → null).
+ */
 export function rowAmount(c: Cell | undefined): Minor | null {
   if (typeof c === 'number') return Number.isFinite(c) ? Math.round(c * 100) : null;
   if (typeof c !== 'string') return null;
-  let s = c.replace(/[\s  ]/g, '').replace(/^[A-Za-z€$£₺]+|[A-Za-z€$£₺]+$/g, '');
-  let sign = 1;
-  if (/^[-−]/.test(s)) { sign = -1; s = s.slice(1); }
-  else if (s.startsWith('+')) s = s.slice(1);
-  else if (/[-−]$/.test(s)) { sign = -1; s = s.slice(0, -1); }
-  const v = parseAmount(s);
-  return v === null ? null : sign * v || 0;
+  let s = c.replace(/[\s\u00a0\u202f]/g, '');
+  let paren = false;
+  const p = /^\((.*)\)$/.exec(s);
+  if (p) { paren = true; s = p[1]; }
+  const m = AMOUNT_RE.exec(s);
+  if (!m) return null;
+  const signs = [m[1], m[2], m[4], m[5]].filter(Boolean);
+  if (signs.length > 1 || (paren && signs.length)) return null;
+  const v = parseAmount(m[3]);
+  if (v === null) return null;
+  const neg = paren || (signs.length === 1 && signs[0] !== '+');
+  return neg ? -v || 0 : v;
 }
 
 const blank = (r: Cell[] | undefined) => !r || r.every((c) => textOf(c) === '');
@@ -203,7 +247,9 @@ type Table = 'tx' | 'category';
 async function putIdempotent(engine: ScreenEngine, spaceId: ID, type: Table, seed: string, data: (key: ID) => Record<string, unknown>): Promise<{ key: ID; existed: boolean }> {
   for (let i = 0; i <= MAX_TOMBSTONE_RETRIES; i++) {
     const key = await deterministicId(i === 0 ? seed : `${seed}#${i}`);
-    if (engine.state(spaceId)[type][key]) return { key, existed: true };
+    const cur = engine.state(spaceId)[type][key] as { archived?: boolean } | undefined;
+    if (cur?.archived) continue; // an archived category is not reused (nor un-archived): try the next variant
+    if (cur) return { key, existed: true };
     await engine.record(spaceId, { op: 'put', type, key, data: data(key) });
     if (engine.state(spaceId)[type][key]) return { key, existed: false };
   }
