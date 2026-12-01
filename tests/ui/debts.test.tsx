@@ -311,4 +311,140 @@ describe('Recurring', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     expect(calls.length).toBe(0);
   });
+
+  describe('link existing payments', () => {
+    const linkSeed = () =>
+      fakeEngine({
+        s1: [
+          ...base(),
+          put('debt', 'd1', { name: 'Debt 1', currency: 'USD', total: 40000, installment: 10000, count: 4, firstDue: '2026-09-20', dueDay: 20 }),
+          put('recurring', 'r1', { name: 'Debt 1', kind: 'expense', amount: 10000, currency: 'USD', dayOfMonth: 20, fromPeriod: '2026-09', toPeriod: '2026-12', debtId: 'd1' }),
+          put('tx', 'p1', { kind: 'expense', date: '2026-09-20', amount: 10000, currency: 'USD', enteredBy: 'u1', debtId: 'd1', recurringId: 'r1', recurringPeriod: '2026-09', categoryId: 'c1' }),
+          put('tx', 'a', { kind: 'expense', date: '2026-10-21', amount: 10000, currency: 'USD', enteredBy: 'u1', note: 'Bank transfer' }),
+          put('tx', 'b', { kind: 'expense', date: '2026-11-02', amount: 5000, currency: 'USD', enteredBy: 'u1', note: 'Groceries', categoryId: 'c2' }),
+          put('tx', 'c', { kind: 'expense', date: '2026-11-03', amount: 7000, currency: 'USD', enteredBy: 'u1', note: 'Fuel' }),
+          put('tx', 'eur', { kind: 'expense', date: '2026-11-03', amount: 10000, currency: 'EUR', enteredBy: 'u1', note: 'Other currency' }),
+          put('tx', 'inc', { kind: 'income', date: '2026-11-03', amount: 10000, currency: 'USD', enteredBy: 'u1', note: 'Salary' }),
+          put('debt', 'd2', { name: 'Debt 2', currency: 'USD', total: 1000, installment: 100, count: 10, firstDue: '2026-09-20', dueDay: 20 }),
+          put('tx', 'other', { kind: 'expense', date: '2026-11-04', amount: 100, currency: 'USD', enteredBy: 'u1', note: 'Linked elsewhere', debtId: 'd2' }),
+        ],
+      });
+    const openPicker = () => {
+      render(<Debts spaceId="s1" engine={linkSeed().engine} session={session(['s1'])} debtId="d1" />);
+    };
+
+    it('lists only unlinked expenses of the loan currency, installment amount first', () => {
+      openPicker();
+      fireEvent.click(screen.getByRole('button', { name: 'Link existing payments' }));
+      const dlg = screen.getByRole('dialog', { name: 'Link existing payments' });
+      const order = within(dlg).getAllByTestId(/^link-/).map((e) => e.getAttribute('data-testid'));
+      expect(order).toEqual(['link-a', 'link-c', 'link-b']);
+      expect(within(dlg).queryByText('Other currency')).toBeNull();
+      expect(within(dlg).queryByText('Salary')).toBeNull();
+      expect(within(dlg).queryByText('Linked elsewhere')).toBeNull();
+    });
+
+    it('searches note and category, and bounds the date filter to 2000-2100', () => {
+      openPicker();
+      fireEvent.click(screen.getByRole('button', { name: 'Link existing payments' }));
+      const dlg = screen.getByRole('dialog');
+      fireEvent.input(within(dlg).getByLabelText('Search note or category'), { target: { value: 'food' } });
+      expect(within(dlg).getAllByTestId(/^link-/).length).toBe(1);
+      fireEvent.input(within(dlg).getByLabelText('Search note or category'), { target: { value: '' } });
+      for (const v of ['0002-03-15', '0202-03-15', '2202-03-15']) {
+        fireEvent.input(within(dlg).getByLabelText('From date'), { target: { value: v } });
+        expect(within(dlg).getAllByTestId(/^link-/).length).toBe(3); // still a draft: nothing filtered
+      }
+      fireEvent.input(within(dlg).getByLabelText('From date'), { target: { value: '2026-11-03' } });
+      expect(within(dlg).getAllByTestId(/^link-/).length).toBe(1);
+    });
+
+    it('links the checked rows with debtId and the recurring link, counts them at once, and closes', async () => {
+      const { engine, calls } = linkSeed();
+      render(<Debts spaceId="s1" engine={engine} session={session(['s1'])} debtId="d1" />);
+      fireEvent.click(screen.getByRole('button', { name: 'Link existing payments' }));
+      const dlg = screen.getByRole('dialog');
+      expect((within(dlg).getByRole('button', { name: 'Link 0 payments' }) as HTMLButtonElement).disabled).toBe(true);
+      fireEvent.click(within(dlg).getByRole('checkbox', { name: /Bank transfer/ }));
+      fireEvent.click(within(dlg).getByRole('button', { name: 'Link 1 payment' }));
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+      expect(calls).toHaveLength(1);
+      expect(calls[0].e).toEqual({ op: 'patch', type: 'tx', key: 'a', data: { debtId: 'd1', recurringId: 'r1', recurringPeriod: '2026-10' } });
+      expect(await screen.findByText('2 of 4 paid, 2 left')).toBeTruthy();
+      expect(screen.getByTestId('pay-a')).toBeTruthy();
+    });
+
+    it('two payments of one period: only the first settles the recurring period', async () => {
+      const { engine, calls } = linkSeed();
+      render(<Debts spaceId="s1" engine={engine} session={session(['s1'])} debtId="d1" />);
+      fireEvent.click(screen.getByRole('button', { name: 'Link existing payments' }));
+      const dlg = screen.getByRole('dialog');
+      fireEvent.click(within(dlg).getByRole('checkbox', { name: /Groceries/ }));
+      fireEvent.click(within(dlg).getByRole('checkbox', { name: /Fuel/ }));
+      fireEvent.click(within(dlg).getByRole('button', { name: 'Link 2 payments' }));
+      await waitFor(() => expect(calls).toHaveLength(2));
+      const withRec = calls.filter((x) => 'recurringId' in (x.e.data as object));
+      expect(withRec).toHaveLength(1);
+      expect(withRec[0].e.data).toMatchObject({ debtId: 'd1', recurringId: 'r1', recurringPeriod: '2026-11' });
+    });
+
+    it('a failure stops, shows the error and keeps the rest checked; retry finishes', async () => {
+      const { engine, calls, failAttempts } = linkSeed();
+      failAttempts(2);
+      render(<Debts spaceId="s1" engine={engine} session={session(['s1'])} debtId="d1" />);
+      fireEvent.click(screen.getByRole('button', { name: 'Link existing payments' }));
+      const dlg = screen.getByRole('dialog');
+      for (const n of [/Bank transfer/, /Groceries/, /Fuel/]) fireEvent.click(within(dlg).getByRole('checkbox', { name: n }));
+      fireEvent.click(within(dlg).getByRole('button', { name: 'Link 3 payments' }));
+      expect((await within(dlg).findByRole('alert')).textContent).toContain('Linked 1 of 3');
+      expect(calls).toHaveLength(1);
+      expect((within(dlg).getByRole('checkbox', { name: /Groceries/ }) as HTMLInputElement).checked).toBe(true);
+      expect(within(dlg).queryByRole('checkbox', { name: /Bank transfer/ })).toBeNull();
+      fireEvent.click(within(dlg).getByRole('button', { name: 'Link 2 payments' }));
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+      expect(calls.map((x) => x.e.key)).toEqual(['a', 'b', 'c']);
+      expect(new Set(calls.map((x) => x.e.key)).size).toBe(3);
+    });
+
+    it('warns (without blocking) when more are checked than installments are left', () => {
+      const { engine } = fakeEngine({
+        s1: [
+          ...base(),
+          put('debt', 'd1', { name: 'Debt 1', currency: 'USD', total: 10000, installment: 10000, count: 1, firstDue: '2026-09-20', dueDay: 20 }),
+          put('tx', 'a', { kind: 'expense', date: '2026-10-21', amount: 10000, currency: 'USD', enteredBy: 'u1', note: 'One' }),
+          put('tx', 'b', { kind: 'expense', date: '2026-11-02', amount: 5000, currency: 'USD', enteredBy: 'u1', note: 'Two' }),
+        ],
+      });
+      render(<Debts spaceId="s1" engine={engine} session={session(['s1'])} debtId="d1" />);
+      fireEvent.click(screen.getByRole('button', { name: 'Link existing payments' }));
+      const dlg = screen.getByRole('dialog');
+      fireEvent.click(within(dlg).getByRole('checkbox', { name: /One/ }));
+      fireEvent.click(within(dlg).getByRole('checkbox', { name: /Two/ }));
+      expect(within(dlg).getByRole('status').textContent).toBe('Installments left: 1, payments checked: 2. Linking more than the loan needs is allowed.');
+    });
+
+    it('is available on a closed loan too', () => {
+      const { engine } = fakeEngine({ s1: [...base(), put('debt', 'd1', { name: 'Debt 1', currency: 'USD', total: 40000, installment: 10000, count: 4, firstDue: '2026-09-20', dueDay: 20, closed: true })] });
+      render(<Debts spaceId="s1" engine={engine} session={session(['s1'])} debtId="d1" />);
+      expect(screen.getByRole('button', { name: 'Link existing payments' })).toBeTruthy();
+    });
+
+    it('unlink asks first, then puts the transaction back without debtId and the loan recurring link', async () => {
+      const { engine, calls } = linkSeed();
+      render(<Debts spaceId="s1" engine={engine} session={session(['s1'])} debtId="d1" />);
+      fireEvent.click(within(screen.getByTestId('pay-p1')).getByRole('button', { name: 'Unlink' }));
+      expect(calls).toHaveLength(0);
+      fireEvent.click(screen.getByRole('button', { name: 'Yes, unlink' }));
+      await waitFor(() => expect(calls).toHaveLength(1));
+      expect(calls[0].e).toEqual({ op: 'put', type: 'tx', key: 'p1', data: { kind: 'expense', date: '2026-09-20', amount: 10000, currency: 'USD', enteredBy: 'u1', categoryId: 'c1' } });
+      expect(await screen.findByText('0 of 4 paid, 4 left')).toBeTruthy();
+      expect(engine.state('s1').tx.p1).toBeTruthy();
+    });
+  });
+
+  it('the already-paid field explains what it creates', () => {
+    const { engine } = fakeEngine({ s1: base() });
+    render(<Debts spaceId="s1" engine={engine} session={session(['s1'])} />);
+    expect(screen.getByText("Creates this many new payment records. If you already entered the payments as transactions, leave 0 and use 'Link existing payments' afterwards.")).toBeTruthy();
+  });
 });

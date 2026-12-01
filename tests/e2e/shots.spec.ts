@@ -48,7 +48,7 @@ const routes = args.filter((r) => !r.startsWith('auth:') && !r.startsWith('ui:')
  * `ui:invite` (admin): the invite dialog (Reset password for the seeded member) at desktop, tablet-narrow and iphone.
  * `ui:rowimport` (admin): the Import screen with an invented transaction list (built at run time in a temp dir, never committed): kind switch, category mapping and preview, at every viewport.
  * `ui:overlays` (both roles): the More sheet (iphone), the profile menu after a refresh (desktop, tablet-narrow, iphone), the add form as a modal (desktop) and as a sheet (iphone), and a
- * Transactions row menu (tablet-narrow), each checked for overflow and accessibility while open.
+ * Transactions row menu (tablet-narrow), and (admin) the loan's link-existing-payments picker (desktop, iphone), each checked for overflow and accessibility while open.
  */
 const uiStates = args.filter((r) => r.startsWith('ui:'));
 const authRoutes = args.filter((r) => r.startsWith('auth:'));
@@ -403,6 +403,20 @@ async function main(): Promise<void> {
             await esc();
             await doneSelecting();
           });
+        }
+        // the loan detail's "Link existing payments" picker with two rows checked (admin: the seeded loan lives in the personal space)
+        if (ids.debt) {
+          for (const vp of ['desktop', 'iphone']) {
+            await open(vp, `#/s/${encodeURIComponent(ids.main)}/debts?id=${encodeURIComponent(ids.debt)}`, 'debt-link-picker', async () => {
+              await page.getByRole('button', { name: 'Link existing payments' }).click();
+              const dlg = page.getByRole('dialog', { name: 'Link existing payments' });
+              await dlg.waitFor();
+              const boxes = dlg.getByRole('checkbox');
+              if ((await boxes.count()) < 2) throw new Error('ui:overlays debt-link-picker: expected unlinked expenses in the seed');
+              await boxes.nth(0).check();
+              await boxes.nth(1).check();
+            }, esc);
+          }
         }
         await open('tablet-narrow', '#/transactions', 'row-menu', async () => {
           await page.getByRole('button', { name: 'More actions' }).first().click();

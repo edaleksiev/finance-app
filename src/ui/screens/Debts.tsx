@@ -5,7 +5,8 @@ import { formatAmount, parseAmount, type Currency } from '../../core/money';
 import { periodOf, todayISO } from '../../core/period';
 import { backfillPayments, debtProgress, scheduleDates } from '../../domain/debts';
 import type { Debt, ID, SpaceState } from '../../domain/types';
-import { debtRecurringLink } from '../../domain/debtLink';
+import { debtRecurringLink, unlinkedRecord } from '../../domain/debtLink';
+import { DebtLinkPicker } from './DebtLinkPicker';
 import { t } from '../../i18n';
 import { AmountInput, CurrencySelect, plainAmount } from '../components/Amount';
 import { parseInt10, useSaver, validDate } from '../components/forms';
@@ -122,12 +123,13 @@ function DebtList(p: { ctx: C; spaceId: ID; state: SpaceState; base: string }) {
   };
 
   const debts = Object.values(state.debt).sort((a, b) => Number(!!a.closed) - Number(!!b.closed) || a.name.localeCompare(b.name));
-  const field = (label: string, input: ComponentChildren) => (
+  const field = (label: string, input: ComponentChildren, hint?: string) => (
     <div class="field">
       <label>
         <span>{label}</span>
         {input}
       </label>
+      {hint ? <small>{hint}</small> : null}
     </div>
   );
   return (
@@ -188,7 +190,7 @@ function DebtList(p: { ctx: C; spaceId: ID; state: SpaceState; base: string }) {
           {field(t('debt.count'), <input type="text" inputMode="numeric" value={count} autoComplete="off" onInput={(e) => setCount(e.currentTarget.value)} />)}
           {field(t('debt.firstDue'), <input type="date" value={firstDue} onInput={(e) => setFirstDue(e.currentTarget.value)} />)}
           {field(t('debt.dueDay'), <input type="text" inputMode="numeric" value={dueDay} autoComplete="off" onInput={(e) => setDueDay(e.currentTarget.value)} />)}
-          {field(t('debt.alreadyPaid'), <input type="text" inputMode="numeric" value={paidN} autoComplete="off" onInput={(e) => setPaidN(e.currentTarget.value)} />)}
+          {field(t('debt.alreadyPaid'), <input type="text" inputMode="numeric" value={paidN} autoComplete="off" onInput={(e) => setPaidN(e.currentTarget.value)} />, t('debt.alreadyPaidHint'))}
           {field(t('debt.note'), <input type="text" value={note} autoComplete="off" onInput={(e) => setNote(e.currentTarget.value)} />)}
         </div>
         <label class="mg-check">
@@ -216,6 +218,8 @@ function DebtDetail(p: { ctx: C; spaceId: ID; state: SpaceState; debtId: ID; bas
   const [date, setDate] = useState(today);
   const [amount, setAmount] = useState(debt ? plainAmount(debt.installment, numberFormat.decimal) : '');
   const [confirmId, setConfirmId] = useState<ID>('');
+  const [unlinkId, setUnlinkId] = useState<ID>('');
+  const [linkOpen, setLinkOpen] = useState(false);
   const [tried, setTried] = useState(false);
   const fmt = (v: number, c: string) => formatAmount(v, c, numberFormat);
   if (!debt)
@@ -245,6 +249,12 @@ function DebtDetail(p: { ctx: C; spaceId: ID; state: SpaceState; debtId: ID; bas
   };
   const delPayment = async (id: ID) => {
     if (await saver.run(() => engine.record(p.spaceId, { op: 'del', type: 'tx', key: id }).then(() => undefined))) setConfirmId('');
+  };
+  // a put of the whole record without debtId: a patch cannot remove a field
+  const unlink = async (id: ID) => {
+    const tx = state.tx[id];
+    if (!tx) return;
+    if (await saver.run(() => engine.record(p.spaceId, { op: 'put', type: 'tx', key: id, data: unlinkedRecord(state, tx, debt.id) }).then(() => undefined))) setUnlinkId('');
   };
   const close = () => saver.run(() => engine.record(p.spaceId, { op: 'patch', type: 'debt', key: debt.id, data: { closed: true } }).then(() => undefined));
 
@@ -310,11 +320,26 @@ function DebtDetail(p: { ctx: C; spaceId: ID; state: SpaceState; debtId: ID; bas
                     <Button class="danger sm" disabled={saver.busy} onClick={() => void delPayment(tx.id)}>{t('common.confirmYes')}</Button>
                     <Button variant="outline" class="sm" onClick={() => setConfirmId('')}>{t('common.cancel')}</Button>
                   </span>
+                ) : unlinkId === tx.id ? (
+                  <span role="group" class="mg-confirm">
+                    <small>{t('debt.unlinkConfirm')}</small>
+                    <Button class="sm" disabled={saver.busy} onClick={() => void unlink(tx.id)}>{t('debt.unlinkYes')}</Button>
+                    <Button variant="outline" class="sm" onClick={() => setUnlinkId('')}>{t('common.cancel')}</Button>
+                  </span>
                 ) : (
-                  <Button variant="ghost" class="sm mg-del" onClick={() => setConfirmId(tx.id)}>{t('common.delete')}</Button>
+                  <>
+                    <Button variant="ghost" class="sm" onClick={() => { setConfirmId(''); setUnlinkId(tx.id); }}>{t('debt.unlink')}</Button>
+                    <Button variant="ghost" class="sm mg-del" onClick={() => { setUnlinkId(''); setConfirmId(tx.id); }}>{t('common.delete')}</Button>
+                  </>
                 ),
             }))}
           />
+          <div class="mg-actions">
+            <Button variant="outline" onClick={() => setLinkOpen(true)}>
+              <Icon name="plus" />
+              {t('debt.link.open')}
+            </Button>
+          </div>
         </Card>
 
         <Card title={t('debt.addPast')} class="mg-form-card">
@@ -333,6 +358,7 @@ function DebtDetail(p: { ctx: C; spaceId: ID; state: SpaceState; debtId: ID; bas
           </div>
         </Card>
       </div>
+      <DebtLinkPicker open={linkOpen} onClose={() => setLinkOpen(false)} engine={engine} spaceId={p.spaceId} state={state} debt={debt} numberFormat={numberFormat} />
     </div>
   );
 }
