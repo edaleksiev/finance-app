@@ -1,0 +1,254 @@
+import { parseAmount, type Minor } from '../core/money';
+import type { Category, ID, SpaceState, Tx } from '../domain/types';
+import type { ScreenEngine } from '../ui/ctx';
+import { deterministicId, headerDate, type Cell, type CommitResult } from './excel';
+
+/** Column indices (0-based) of a transaction list; `headerRow` is the row holding the column names. */
+export interface RowColumns { headerRow: number; date: number; amount: number; note: number | null; currency: number | null; category: number | null }
+
+/** One usable data row. `amount` is signed (negative = expense); `category` is '' when the file has none. */
+export interface ParsedRow { row: number; date: string; amount: Minor; currency: string | null; note: string; category: string }
+export type SkipReason = 'noDate' | 'noAmount' | 'zero';
+
+export type CategoryChoice = { kind: 'existing'; id: ID } | { kind: 'new'; name: string } | { kind: 'income' } | { kind: 'skip' };
+
+export type RowTxData = Omit<Tx, 'id'>;
+export interface RowRecord {
+  /** record id = deterministicId(seed) (or of seed + '#n' when the key was deleted before) */
+  seed: string;
+  data: RowTxData;
+  /** name of a category to create (or reuse by name) at commit time; its id becomes data.categoryId */
+  newCategory?: string;
+}
+/** Signed sums: `income` ≥ 0, `expense` ≤ 0, net = income + expense. One bucket per month and currency. */
+export interface RowMonth { key: string; currency: string; count: number; income: Minor; expense: Minor }
+export interface RowPlan {
+  records: RowRecord[];
+  /** rows whose currency is not one of the target space's currencies */
+  skippedCurrency: ParsedRow[];
+  months: RowMonth[];
+  /** per currency, never summed across currencies */
+  totals: Record<string, { income: Minor; expense: Minor; count: number }>;
+}
+
+const MAX_HEADER_SCAN = 20;
+const MAX_TOMBSTONE_RETRIES = 5;
+/** neutral icon/colour of the default "Other" category */
+const NEW_CATEGORY_LOOK = { icon: '📦', color: '#78909c' };
+
+/** Lower-case, strip diacritics (ä→a, ç→c, ı→i) so header words match in any case/spelling. */
+const fold = (s: string) => s.toLowerCase().normalize('NFD').replace(/\p{M}/gu, '').replace(/ı/g, 'i');
+
+const WORDS = {
+  date: ['date', 'datum', 'tarih', 'buchungstag', 'valuta'],
+  amount: ['amount', 'betrag', 'tutar'],
+  currency: ['currency', 'währung', 'waehrung', 'para birimi'],
+  category: ['category', 'kategorie', 'kategori'],
+  note: ['description', 'note', 'verwendungszweck', 'açıklama', 'aciklama', 'beschreibung', 'text'],
+};
+type Field = keyof typeof WORDS;
+const FOLDED = Object.fromEntries(Object.entries(WORDS).map(([k, ws]) => [k, ws.map(fold)])) as Record<Field, string[]>;
+
+const textOf = (c: Cell | undefined): string => {
+  if (c === null || c === undefined) return '';
+  if (c instanceof Date) return headerDate(c) ?? '';
+  return String(c).trim();
+};
+
+/** Finds the header row (first ~20 rows) holding a date-like and an amount-like column name. */
+export function detectRowColumns(rows: Cell[][]): RowColumns | null {
+  for (let r = 0; r < Math.min(rows.length, MAX_HEADER_SCAN); r++) {
+    const cells = (rows[r] ?? []).map((c) => (typeof c === 'string' ? fold(c.trim()) : ''));
+    const used = new Set<number>();
+    const find = (f: Field): number | null => {
+      const i = cells.findIndex((t, i) => t !== '' && !used.has(i) && FOLDED[f].some((w) => t.includes(w)));
+      if (i < 0) return null;
+      used.add(i);
+      return i;
+    };
+    // order matters: specific columns claim their cell before the broader note words ("text") can
+    const date = find('date');
+    const amount = find('amount');
+    if (date === null || amount === null) continue;
+    const currency = find('currency');
+    const category = find('category');
+    const note = find('note');
+    return { headerRow: r, date, amount, note, currency, category };
+  }
+  return null;
+}
+
+const pad = (n: number, w = 2) => String(n).padStart(w, '0');
+function validYmd(y: number, m: number, d: number): string | null {
+  const dt = new Date(Date.UTC(y, m - 1, d));
+  if (dt.getUTCFullYear() !== y || dt.getUTCMonth() !== m - 1 || dt.getUTCDate() !== d) return null;
+  return `${pad(y, 4)}-${pad(m)}-${pad(d)}`;
+}
+
+/** Date cell (local calendar day), 'YYYY-MM-DD', 'DD.MM.YYYY' or 'DD/MM/YYYY' (a trailing time is ignored). */
+export function rowDate(c: Cell | undefined): string | null {
+  if (c instanceof Date) return headerDate(c);
+  if (typeof c !== 'string') return null;
+  const s = c.trim();
+  let m = /^(\d{4})-(\d{2})-(\d{2})(?:[ T].*)?$/.exec(s);
+  if (m) return validYmd(+m[1], +m[2], +m[3]);
+  m = /^(\d{1,2})[./](\d{1,2})[./](\d{4})(?:\s.*)?$/.exec(s);
+  if (m) return validYmd(+m[3], +m[2], +m[1]);
+  return null;
+}
+
+/** Signed minor units: numbers as-is, strings like "-8,05", "1.234,56", "1,234.50", "+12", "-4,20 EUR". */
+export function rowAmount(c: Cell | undefined): Minor | null {
+  if (typeof c === 'number') return Number.isFinite(c) ? Math.round(c * 100) : null;
+  if (typeof c !== 'string') return null;
+  let s = c.replace(/[\s  ]/g, '').replace(/^[A-Za-z€$£₺]+|[A-Za-z€$£₺]+$/g, '');
+  let sign = 1;
+  if (/^[-−]/.test(s)) { sign = -1; s = s.slice(1); }
+  else if (s.startsWith('+')) s = s.slice(1);
+  else if (/[-−]$/.test(s)) { sign = -1; s = s.slice(0, -1); }
+  const v = parseAmount(s);
+  return v === null ? null : sign * v || 0;
+}
+
+const blank = (r: Cell[] | undefined) => !r || r.every((c) => textOf(c) === '');
+
+/** Data rows below the header. Fully blank rows are ignored; others without a date / amount, or with 0, are skipped. */
+export function parseRowSheet(rows: Cell[][], cols: RowColumns): { items: ParsedRow[]; skipped: { row: number; reason: SkipReason }[] } {
+  const items: ParsedRow[] = [];
+  const skipped: { row: number; reason: SkipReason }[] = [];
+  const at = (r: Cell[], i: number | null) => (i === null ? undefined : r[i]);
+  for (let row = cols.headerRow + 1; row < rows.length; row++) {
+    const r = rows[row];
+    if (blank(r)) continue;
+    const date = rowDate(r[cols.date]);
+    if (!date) { skipped.push({ row, reason: 'noDate' }); continue; }
+    const amount = rowAmount(r[cols.amount]);
+    if (amount === null) { skipped.push({ row, reason: 'noAmount' }); continue; }
+    if (amount === 0) { skipped.push({ row, reason: 'zero' }); continue; }
+    const cur = textOf(at(r, cols.currency)).toUpperCase();
+    items.push({ row, date, amount, currency: cur || null, note: textOf(at(r, cols.note)), category: textOf(at(r, cols.category)) });
+  }
+  return { items, skipped };
+}
+
+/** One line per distinct file category ('' = none), sorted by expense size, then name. */
+export function fileCategories(items: ParsedRow[]): { name: string; count: number; income: Minor; expense: Minor }[] {
+  const m = new Map<string, { name: string; count: number; income: Minor; expense: Minor }>();
+  for (const it of items) {
+    const e = m.get(it.category) ?? { name: it.category, count: 0, income: 0, expense: 0 };
+    e.count++;
+    if (it.amount > 0) e.income += it.amount;
+    else e.expense += it.amount;
+    m.set(it.category, e);
+  }
+  return [...m.values()].sort((a, b) => Math.abs(b.expense) - Math.abs(a.expense) || (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+}
+
+const withCategory = (note: string, cat: string) => (!cat ? note : note ? `${note} (${cat})` : cat);
+
+/**
+ * Turns parsed rows into records for one space. Negative = expense, positive = income (income never gets a
+ * categoryId; unless mapped to Income the file category name is appended to its note). Skip drops the rows.
+ * An expense mapped to Income stays an uncategorised expense with the file category in its note.
+ * A missing choice counts as "new category" with the file's name (no category when the name is empty).
+ */
+export function planRowImport(items: ParsedRow[], o: { spaceId: ID; currencies: string[]; baseCurrency: string; choices: Record<string, CategoryChoice>; enteredBy: ID }): RowPlan {
+  const plan: RowPlan = { records: [], skippedCurrency: [], months: [], totals: {} };
+  const occ = new Map<string, number>();
+  const months = new Map<string, RowMonth>();
+  for (const it of items) {
+    const currency = it.currency ?? o.baseCurrency;
+    // occurrence counts every row of the file, so mapping changes never shift the seeds of the others
+    const base = `row|${o.spaceId}|${it.date}|${it.amount}|${currency}|${it.note}`;
+    const n = (occ.get(base) ?? 0) + 1;
+    occ.set(base, n);
+    const choice: CategoryChoice = o.choices[it.category] ?? { kind: 'new', name: it.category };
+    if (choice.kind === 'skip') continue;
+    if (!o.currencies.includes(currency)) { plan.skippedCurrency.push(it); continue; }
+
+    let categoryId: ID | undefined;
+    let note = it.note;
+    let newCategory: string | undefined;
+    if (it.amount > 0 || choice.kind === 'income') {
+      // income never carries a category; keep the file's category in the note unless it was mapped to Income
+      if (it.amount <= 0 || choice.kind !== 'income') note = withCategory(it.note, it.category);
+    } else if (choice.kind === 'existing') categoryId = choice.id;
+    else if (choice.name.trim()) newCategory = choice.name.trim();
+    const data: RowTxData = {
+      kind: it.amount > 0 ? 'income' : 'expense', date: it.date, amount: Math.abs(it.amount), currency,
+      ...(categoryId ? { categoryId } : {}), ...(note ? { note } : {}), enteredBy: o.enteredBy, imported: true,
+    };
+    plan.records.push({ seed: `${base}|${n}`, data, ...(newCategory ? { newCategory } : {}) });
+
+    const mk = `${it.date.slice(0, 7)}\u0000${currency}`;
+    const mb = months.get(mk) ?? { key: it.date.slice(0, 7), currency, count: 0, income: 0, expense: 0 };
+    const tb = plan.totals[currency] ?? { income: 0, expense: 0, count: 0 };
+    for (const b of [mb, tb]) {
+      b.count++;
+      if (it.amount > 0) b.income += it.amount;
+      else b.expense += it.amount;
+    }
+    months.set(mk, mb);
+    plan.totals[currency] = tb;
+  }
+  plan.months = [...months.values()].sort((a, b) => (a.key + a.currency < b.key + b.currency ? -1 : a.key + a.currency > b.key + b.currency ? 1 : 0));
+  return plan;
+}
+
+type Table = 'tx' | 'category';
+/**
+ * Puts `data` under deterministicId(seed); a key already present counts as existing. The event log ignores a
+ * put for a deleted key, so when the key is still absent afterwards the next variant (seed#1 … seed#5) is tried.
+ */
+async function putIdempotent(engine: ScreenEngine, spaceId: ID, type: Table, seed: string, data: (key: ID) => Record<string, unknown>): Promise<{ key: ID; existed: boolean }> {
+  for (let i = 0; i <= MAX_TOMBSTONE_RETRIES; i++) {
+    const key = await deterministicId(i === 0 ? seed : `${seed}#${i}`);
+    if (engine.state(spaceId)[type][key]) return { key, existed: true };
+    await engine.record(spaceId, { op: 'put', type, key, data: data(key) });
+    if (engine.state(spaceId)[type][key]) return { key, existed: false };
+  }
+  throw new Error('record could not be written');
+}
+
+const sameName = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
+function findCategory(st: SpaceState, name: string): Category | undefined {
+  return Object.values(st.category).find((c) => !c.archived && sameName(c.name, name));
+}
+
+/**
+ * Creates the needed categories (reusing an existing non-archived one of the same name), then records the rows.
+ * Ids derive from the seeds, so re-running (or retrying after a failure) writes nothing twice. Stops at the first failure.
+ */
+export async function commitRowImport(engine: ScreenEngine, plan: RowPlan, o: { spaceId: ID; onProgress?: (done: number, total: number) => void }): Promise<CommitResult> {
+  const res: CommitResult = { recorded: 0, existing: 0, total: plan.records.length, failed: false };
+  const catIds = new Map<string, ID>();
+  try {
+    for (const r of plan.records) {
+      if (!r.newCategory) continue;
+      const lower = r.newCategory.toLowerCase();
+      if (catIds.has(lower)) continue;
+      const found = findCategory(engine.state(o.spaceId), r.newCategory);
+      if (found) { catIds.set(lower, found.id); continue; }
+      const { key } = await putIdempotent(engine, o.spaceId, 'category', `rowcat|${o.spaceId}|${lower}`, () => ({ name: r.newCategory!, ...NEW_CATEGORY_LOOK }));
+      catIds.set(lower, key);
+    }
+  } catch {
+    res.failed = true;
+    return res;
+  }
+  let done = 0;
+  for (const r of plan.records) {
+    try {
+      const categoryId = r.newCategory ? catIds.get(r.newCategory.toLowerCase()) : undefined;
+      const data = categoryId ? { ...r.data, categoryId } : r.data;
+      const { existed } = await putIdempotent(engine, o.spaceId, 'tx', r.seed, () => ({ ...data }));
+      if (existed) res.existing++;
+      else res.recorded++;
+    } catch {
+      res.failed = true;
+      return res;
+    }
+    o.onProgress?.(++done, res.total);
+  }
+  return res;
+}
