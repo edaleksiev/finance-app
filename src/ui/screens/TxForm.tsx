@@ -9,6 +9,7 @@ import type { Category, ID, SpaceState } from '../../domain/types';
 import { t } from '../../i18n';
 import { AmountInput, CurrencySelect, plainAmount, rateText } from '../components/Amount';
 import { loadLastSpace, saveLastSpace, SpacePicker } from '../components/SpacePicker';
+import { deleteRows } from '../deleteRows';
 import { spaceName, useCtx, userSpaceIds, type ScreenCtx, type ScreenEngine } from '../ctx';
 import { useBreakpoint, useScope } from '../hooks';
 import { Icon, type IconName } from '../icons';
@@ -394,12 +395,8 @@ export function TxEdit(p: {
   // del is idempotent, so a retry after a half-finished transfer delete simply repeats both
   const del = () =>
     run(async () => {
-      const type = r.kind === 'transfer' ? 'transfer' : r.kind === 'exchange' ? 'exchange' : 'tx';
-      await p.engine.record(r.spaceId, { op: 'del', type, key: r.id });
-      if (r.kind === 'transfer' && r.counterpartSpaceId && r.transferId) {
-        const other = Object.values(p.engine.state(r.counterpartSpaceId).transfer).find((l) => l.transferId === r.transferId);
-        if (other) await p.engine.record(r.counterpartSpaceId, { op: 'del', type: 'transfer', key: other.id });
-      }
+      const res = await deleteRows(p.engine, [r]);
+      if (res.failedAt !== null) throw new Error('delete failed');
     });
 
   return (

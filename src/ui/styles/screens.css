@@ -239,6 +239,14 @@
 .txp-bulk { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: -4px 0 16px; padding: 10px 12px; border-radius: 12px; background: color-mix(in srgb, var(--blue) 8%, transparent); }
 .txp-bulk select { flex: 0 1 260px; width: auto; min-width: 0; }
 .txp-bulk-n { font-weight: 600; }
+.txp-bulk-spacer { flex: 1 1 0; }
+.txp-del { display: grid; gap: 14px; }
+.txp-del p, .txp-del ul { margin: 0; }
+.txp-del-n { font-weight: 700; font-size: var(--fs-16, 16px); }
+.txp-del-list { padding-left: 18px; display: grid; gap: 2px; overflow-wrap: anywhere; }
+.txp-del-label { font-size: var(--fs-12); font-weight: 600; color: var(--muted); margin-bottom: 4px !important; }
+.txp-del-warn { font-weight: 600; color: var(--coral-text); }
+.txp-del-backup { display: inline-flex; align-items: center; min-height: 44px; width: fit-content; color: var(--blue-text, var(--blue)); text-decoration: underline; }
 .txp-bulk-hint { font-size: var(--fs-12); color: var(--muted); }
 .txp-pickbox { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 44px; height: 44px; margin: 0 -10px 0 -12px; cursor: pointer; }
 .txp-pickbox input { width: 20px; height: 20px; margin: 0; accent-color: var(--blue); }

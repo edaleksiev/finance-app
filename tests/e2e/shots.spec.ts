@@ -345,6 +345,26 @@ async function main(): Promise<void> {
             await dlg.getByRole('tab', { name: 'Income' }).click();
           }, esc);
         }
+        // select mode with "Select all in list" active, and the bulk delete confirm dialog (never confirmed)
+        const selectAll = async () => {
+          await page.getByRole('button', { name: 'Select', exact: true }).click();
+          await page.getByRole('button', { name: /^Select all in list/ }).click();
+          await page.getByText(/^\d+ selected$/).waitFor();
+        };
+        const doneSelecting = () => page.getByRole('button', { name: 'Done', exact: true }).click();
+        for (const vp of ['desktop', 'iphone']) {
+          await open(vp, '#/transactions', 'tx-select-all', selectAll, doneSelecting);
+        }
+        for (const vp of ['desktop', 'iphone']) {
+          await open(vp, '#/transactions', 'tx-delete-confirm', async () => {
+            await selectAll();
+            await page.getByRole('button', { name: 'Delete selected' }).click();
+            await page.getByRole('dialog', { name: 'Delete selected items' }).waitFor();
+          }, async () => {
+            await esc();
+            await doneSelecting();
+          });
+        }
         await open('tablet-narrow', '#/transactions', 'row-menu', async () => {
           await page.getByRole('button', { name: 'More actions' }).first().click();
           await page.getByRole('menu').waitFor();

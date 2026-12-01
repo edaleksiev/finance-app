@@ -90,8 +90,8 @@ describe('Transactions (migrated from TxList)', () => {
     view(engine);
     fireEvent.click(screen.getByRole('button', { name: 'Select' }));
     const box = (id: string) => within(screen.getByTestId(`tx-${id}`)).getByRole('checkbox') as HTMLInputElement;
-    expect(box('t4').disabled).toBe(true);
-    expect(box('t2').disabled).toBe(false);
+    expect(box('t4').disabled).toBe(false); // selectable (e.g. for delete), but never patched
+    fireEvent.click(box('t4'));
     fireEvent.click(box('t2'));
     fireEvent.change(screen.getByLabelText('Set category'), { target: { value: 'c2' } });
     fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
@@ -293,14 +293,20 @@ describe('Transactions scope', () => {
     expect(document.body.textContent).not.toContain('hidden-space');
   });
 
-  it('bulk select stays within one space', () => {
+  it('bulk select spans spaces; set category is limited to expenses of one space', () => {
     const { engine } = multi();
     view(engine, session(['s1', 's2']));
     fireEvent.click(screen.getByRole('button', { name: 'Select' }));
     fireEvent.click(within(screen.getByTestId('tx-e1')).getByRole('checkbox'));
-    expect((within(screen.getByTestId('tx-t1')).getByRole('checkbox') as HTMLInputElement).disabled).toBe(true);
+    const t1 = within(screen.getByTestId('tx-t1')).getByRole('checkbox') as HTMLInputElement;
+    expect(t1.disabled).toBe(false);
     const opts = within(screen.getByLabelText('Set category')).getAllByRole('option').map((o) => (o as HTMLOptionElement).value);
     expect(opts).toEqual(['', 'k1']);
+    fireEvent.click(t1);
+    expect(screen.getByText('2 selected')).toBeTruthy();
+    expect((screen.getByLabelText('Set category') as HTMLSelectElement).disabled).toBe(true);
+    expect((screen.getByRole('button', { name: 'Apply' }) as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.getByText(/expense rows of one space/)).toBeTruthy();
   });
 
   it('empty vault renders without errors or NaN', () => {
@@ -506,5 +512,140 @@ describe('Transactions: income rows and carry-over card', () => {
     fireEvent.click(screen.getByLabelText('Previous period'));
     const lines = [...screen.getByTestId('sum-carry').querySelectorAll('.k-stat-value')].map((e) => e.textContent);
     expect(lines).toEqual(['0,00 USD', '0,00 €']);
+  });
+});
+
+describe('Transactions select all and bulk delete', () => {
+  const enter = () => fireEvent.click(screen.getByRole('button', { name: 'Select' }));
+  const all = () => fireEvent.click(screen.getByRole('button', { name: /^(Select all in list|Clear selection)/ }));
+  const box = (id: string) => within(screen.getByTestId(`tx-${id}`)).getByRole('checkbox') as HTMLInputElement;
+  const pairs = () =>
+    fakeEngine({
+      s1: [
+        metaEv({ id: 's1', name: 'Space 1', currencies: ['USD'], baseCurrency: 'USD', periodStartDay: 1, members }),
+        tx('a1', '2026-11-02', 1000, { note: 'one' }),
+        put('tx', 'a2', { kind: 'income', date: '2026-11-03', amount: 9000, currency: 'USD', enteredBy: 'u1', note: 'two' }),
+        put('transfer', 'o1', { transferId: 'T', direction: 'out', counterpartSpaceId: 's2', date: '2026-11-04', amount: 500, currency: 'USD', enteredBy: 'u1' }),
+        put('exchange', 'x1', { date: '2026-11-05', fromAmount: 300, fromCurrency: 'USD', toAmount: 270, toCurrency: 'EUR', enteredBy: 'u1' }),
+      ],
+      s2: [
+        metaEv({ id: 's2', name: 'Space 2', currencies: ['EUR'], baseCurrency: 'EUR', periodStartDay: 1, members }),
+        put('transfer', 'i1', { transferId: 'T', direction: 'in', counterpartSpaceId: 's1', date: '2026-11-04', amount: 500, currency: 'USD', enteredBy: 'u1' }),
+        put('tx', 'b1', { kind: 'expense', date: '2026-11-06', amount: 4000, currency: 'EUR', enteredBy: 'u2', note: 'euro shop' }),
+      ],
+    });
+
+  it('select all picks exactly the filtered rows; pressing again clears; boxes keep working', () => {
+    const { engine } = setup();
+    view(engine);
+    enter();
+    expect(screen.getByRole('button', { name: 'Select all in list (4)' })).toBeTruthy();
+    fireEvent.change(screen.getByLabelText('Type'), { target: { value: 'expense' } });
+    expect(screen.getByRole('button', { name: 'Select all in list (3)' })).toBeTruthy();
+    all();
+    expect(screen.getByText('3 selected')).toBeTruthy();
+    expect(box('t1').checked && box('t2').checked && box('t3').checked).toBe(true);
+    fireEvent.click(box('t2'));
+    expect(screen.getByText('2 selected')).toBeTruthy();
+    all();
+    expect(screen.getByText('3 selected')).toBeTruthy();
+    all();
+    expect(screen.getByText('0 selected')).toBeTruthy();
+    // a custom range limits the list and so the selection (the old row is outside the period)
+    fireEvent.change(screen.getByLabelText('Type'), { target: { value: '' } });
+    all();
+    expect(screen.getByText('4 selected')).toBeTruthy();
+    expect(screen.queryByText('old')).toBeNull();
+  });
+
+  it('select all follows a custom date range', () => {
+    const { engine } = setup();
+    location.hash = '#/transactions?from=2026-11-04&to=2026-11-09';
+    view(engine);
+    enter();
+    all();
+    expect(screen.getByText('3 selected')).toBeTruthy(); // t2, t3 (11-05) and t4 (11-08)
+    expect(screen.queryByTestId('tx-t1')).toBeNull();
+  });
+
+  it('income, transfer and exchange rows are selectable', () => {
+    const { engine } = pairs();
+    view(engine, session(['s1', 's2']));
+    enter();
+    for (const id of ['a2', 'o1', 'x1', 'i1']) expect(box(id).disabled).toBe(false);
+  });
+
+  it('the confirm dialog shows count, per space, date range and per-currency totals', () => {
+    const { engine } = pairs();
+    view(engine, session(['s1', 's2']));
+    enter();
+    all();
+    fireEvent.click(screen.getByRole('button', { name: 'Delete selected' }));
+    const dlg = screen.getByRole('dialog', { name: 'Delete selected items' });
+    const txt = dlg.textContent ?? '';
+    expect(txt).toContain('6 items');
+    expect(txt).toContain('Space 1: 4');
+    expect(txt).toContain('Space 2: 2');
+    expect(txt).toMatch(/2 Nov 2026 to 6 Nov 2026/);
+    // USD: -10.00 +90.00 -5.00 +5.00 -3.00 = +77.00 ; EUR: +2.70 -40.00 = -37.30 (never summed together)
+    expect(within(dlg).getByText('+77,00 USD')).toBeTruthy();
+    expect(within(dlg).getByText('-37,30 €')).toBeTruthy();
+    expect(txt).toContain('cannot be undone');
+    expect((within(dlg).getByRole('link', { name: 'Download a backup first' }) as HTMLAnchorElement).getAttribute('href')).toBe('#/settings');
+  });
+
+  it('deletes everything selected, clears the selection; a transfer with both legs selected deletes each once', async () => {
+    const { engine, calls } = pairs();
+    view(engine, session(['s1', 's2']));
+    enter();
+    all();
+    fireEvent.click(screen.getByRole('button', { name: 'Delete selected' }));
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Delete 6 items' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(calls.length).toBe(6);
+    expect(new Set(calls.map((c) => `${c.spaceId}:${c.e.key}`)).size).toBe(6);
+    expect(calls.every((c) => c.e.op === 'del')).toBe(true);
+    expect(screen.getByText('No transactions in this period.')).toBeTruthy();
+    expect(screen.getByText('0 selected')).toBeTruthy();
+  });
+
+  it('a failure keeps the remaining rows selected, shows the error, and retry continues', async () => {
+    const { engine, calls, failAttempts } = pairs();
+    failAttempts(3);
+    view(engine, session(['s1', 's2']));
+    enter();
+    all();
+    fireEvent.click(screen.getByRole('button', { name: 'Delete selected' }));
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Delete 6 items' }));
+    expect(await within(screen.getByRole('dialog')).findByRole('alert')).toBeTruthy();
+    expect(calls.length).toBe(2);
+    expect(screen.getByText('4 selected')).toBeTruthy();
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Retry' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(screen.getByText('No transactions in this period.')).toBeTruthy();
+    expect(new Set(calls.map((c) => `${c.spaceId}:${c.e.key}`)).size).toBe(calls.length);
+  });
+
+  it('cancel closes the dialog without deleting', () => {
+    const { engine, calls } = pairs();
+    view(engine, session(['s1', 's2']));
+    enter();
+    all();
+    fireEvent.click(screen.getByRole('button', { name: 'Delete selected' }));
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(calls.length).toBe(0);
+  });
+
+  it('a member selects only rows of spaces they hold', () => {
+    const { engine } = multi();
+    view(engine, { userId: 'u2', keyring: { spaceIds: () => ['s2'] }, keyFile: {} });
+    enter();
+    expect(screen.getByRole('button', { name: /^Select all in list \(1\)/ })).toBeTruthy();
+    all();
+    expect(screen.getByText('1 selected')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Delete selected' }));
+    expect(within(screen.getByRole('dialog')).getByText(/Space 2: 1/)).toBeTruthy();
+    expect(document.body.textContent).not.toContain('Space 1: ');
   });
 });

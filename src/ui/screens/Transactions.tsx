@@ -5,12 +5,15 @@ import type { Category, ID, SpaceState } from '../../domain/types';
 import { t } from '../../i18n';
 import { useRangeState } from '../components/PeriodControl';
 import { personName, spaceName, useCtx, userSpaceIds, type ScreenCtx } from '../ctx';
+import { deleteRows } from '../deleteRows';
 import { fmtDate } from '../format';
 import { useBreakpoint, useScope } from '../hooks';
 import { Icon, type IconName } from '../icons';
 import { Badge } from '../kit/Badge';
 import { Button } from '../kit/Button';
 import { Empty } from '../kit/Empty';
+import { Modal } from '../kit/Modal';
+import { Sheet } from '../kit/Sheet';
 import { Table, type Column } from '../kit/Table';
 import { go, useRoute } from '../router';
 import { TxDialog, TxEdit, TxForm, validDate } from './TxForm';
@@ -163,6 +166,11 @@ export function Transactions(p: ScreenCtx) {
   const [bulkCat, setBulkCat] = useState('');
   const [bulkErr, setBulkErr] = useState(false);
   const bulkBusy = useRef(false);
+  // bulk delete: the confirm dialog, progress while deleting, and the failure of the last attempt
+  const [delOpen, setDelOpen] = useState(false);
+  const [delProgress, setDelProgress] = useState<{ done: number; total: number } | null>(null);
+  const [delErr, setDelErr] = useState(false);
+  const delBusy = useRef(false);
   // links into an open page (category) change only the hash: apply them again
   useEffect(() => {
     setFCat(route.query.category ?? '');
@@ -170,6 +178,7 @@ export function Transactions(p: ScreenCtx) {
   useEffect(() => {
     setPicked(new Map());
     setBulkErr(false);
+    setDelErr(false);
   }, [fCat, fMember, fType, fSpace, q, sel.range.start, sel.range.end]);
 
   const engine = ctx?.engine;
@@ -231,11 +240,16 @@ export function Transactions(p: ScreenCtx) {
     return e.length === 0 ? [fmt(0, baseCur)] : e.map(([c, v]) => (v > 0 ? '+' : '') + fmt(v, c));
   };
 
-  // ---- selection (bulk recategorize): items of one space at a time
-  const first = picked.values().next().value as Row | undefined;
-  const bulkSpace = first?.spaceId ?? single ?? (fSpace || undefined);
+  // ---- selection: every kind, across spaces. Bulk set category: expense rows of one space only.
+  const pickedRows = [...picked.values()];
+  const pickedExpenses = pickedRows.filter((x) => x.kind === 'expense');
+  const expenseSpaces = new Set(pickedExpenses.map((x) => x.spaceId));
+  const bulkSpace = pickedExpenses[0]?.spaceId ?? single ?? (fSpace || undefined);
   const bulkCats = bulkSpace ? catsOf(bulkSpace) : [];
-  const canPick = (r: Row) => r.kind === 'expense' && (!first || first.spaceId === r.spaceId);
+  const catBlocked = expenseSpaces.size > 1 || (picked.size > 0 && pickedExpenses.length === 0);
+  const allPicked = rows.length > 0 && rows.every((r) => picked.has(r.key));
+  const toggleAll = () => setPicked(allPicked ? new Map() : new Map(rows.map((r) => [r.key, r] as const)));
+  const canPick = (_r: Row) => true;
   const toggle = (r: Row) =>
     setPicked((s) => {
       const n = new Map(s);
@@ -244,11 +258,11 @@ export function Transactions(p: ScreenCtx) {
       return n;
     });
   const applyBulk = async () => {
-    if (!bulkCat || bulkBusy.current) return;
+    if (!bulkCat || catBlocked || bulkBusy.current) return;
     bulkBusy.current = true;
     setBulkErr(false);
     try {
-      for (const r of [...picked.values()].filter((x) => x.kind === 'expense')) {
+      for (const r of pickedExpenses) {
         await engine.record(r.spaceId, { op: 'patch', type: 'tx', key: r.id, data: { categoryId: bulkCat } });
         setPicked((s) => {
           const n = new Map(s);
@@ -262,6 +276,45 @@ export function Transactions(p: ScreenCtx) {
     } finally {
       bulkBusy.current = false;
     }
+  };
+
+  // ---- bulk delete (the not yet deleted rows stay selected on failure; a retry continues)
+  const closeDel = () => {
+    if (!delBusy.current) setDelOpen(false);
+  };
+  const runDelete = async () => {
+    if (delBusy.current || picked.size === 0) return;
+    delBusy.current = true;
+    setDelErr(false);
+    const list = [...picked.values()];
+    setDelProgress({ done: 0, total: list.length });
+    try {
+      const res = await deleteRows(engine, list, (done, total) => setDelProgress({ done, total }));
+      const left = res.failedAt === null ? [] : list.slice(res.failedAt);
+      setPicked(new Map(left.map((r) => [r.key, r] as const)));
+      if (res.failedAt === null) setDelOpen(false);
+      else setDelErr(true);
+    } finally {
+      delBusy.current = false;
+      setDelProgress(null);
+    }
+  };
+  const delSummary = () => {
+    const perSpace = new Map<ID, number>();
+    const totals: Sums = {};
+    let lo = '';
+    let hi = '';
+    for (const r of pickedRows) {
+      perSpace.set(r.spaceId, (perSpace.get(r.spaceId) ?? 0) + 1);
+      if (!lo || r.date < lo) lo = r.date;
+      if (!hi || r.date > hi) hi = r.date;
+      if (r.kind === 'exchange') {
+        addTo(totals, r.currency, -r.amount);
+        if (r.toCurrency && r.toAmount !== undefined) addTo(totals, r.toCurrency, r.toAmount);
+      } else addTo(totals, r.currency, negative(r) ? -r.amount : r.amount);
+    }
+    const cur = Object.entries(totals).sort(([a], [b]) => (a === baseCur ? -1 : b === baseCur ? 1 : a.localeCompare(b)));
+    return { perSpace: [...perSpace], cur, lo, hi };
   };
 
   // ---- add form, driven by the route (?add=1, ?date=)
@@ -511,7 +564,7 @@ export function Transactions(p: ScreenCtx) {
         {selecting ? (
           <div class="txp-bulk">
             <span class="txp-bulk-n">{t('tx.selected', { n: picked.size })}</span>
-            <select aria-label={t('tx.setCategory')} value={bulkCat} onChange={(e) => setBulkCat(e.currentTarget.value)}>
+            <select aria-label={t('tx.setCategory')} value={bulkCat} disabled={catBlocked} onChange={(e) => setBulkCat(e.currentTarget.value)}>
               <option value="">{t('tx.chooseCategory')}</option>
               {bulkCats.map((c) => (
                 <option key={c.id} value={c.id}>
@@ -519,10 +572,17 @@ export function Transactions(p: ScreenCtx) {
                 </option>
               ))}
             </select>
-            <Button disabled={!bulkCat || picked.size === 0} onClick={() => void applyBulk()}>
+            <Button disabled={!bulkCat || catBlocked || picked.size === 0} onClick={() => void applyBulk()}>
               {t('tx.apply')}
             </Button>
-            {multi ? <span class="txp-bulk-hint">{t('tx.bulkOneSpace')}</span> : null}
+            {catBlocked ? <span class="txp-bulk-hint">{t('tx.bulkOneSpace')}</span> : null}
+            <span class="txp-bulk-spacer" />
+            <Button variant="outline" disabled={rows.length === 0} onClick={toggleAll}>
+              {allPicked ? t('tx.clearSelection') : t('tx.selectAll', { n: rows.length })}
+            </Button>
+            <Button class="danger" disabled={picked.size === 0} onClick={() => setDelOpen(true)}>
+              {t('tx.deleteSelected')}
+            </Button>
           </div>
         ) : null}
 
@@ -547,6 +607,17 @@ export function Transactions(p: ScreenCtx) {
         )}
       </section>
 
+      <BulkDeleteDialog
+        open={delOpen && picked.size > 0}
+        onClose={closeDel}
+        busy={delProgress}
+        failed={delErr}
+        n={picked.size}
+        summary={delOpen ? delSummary() : { perSpace: [], cur: [], lo: '', hi: '' }}
+        nameOf={nameOf}
+        fmt={fmt}
+        onConfirm={() => void runDelete()}
+      />
       <TxDialog open={addOpen} title={t('home.add')} onClose={closeAdd}>
         {addOpen ? <TxForm engine={p.engine} session={p.session} initialDate={qDate || undefined} /> : null}
       </TxDialog>
@@ -565,5 +636,69 @@ export function Transactions(p: ScreenCtx) {
         ) : null}
       </TxDialog>
     </div>
+  );
+}
+
+/** Confirm dialog of "Delete selected": what will go, a backup hint, and progress; not dismissible while deleting. */
+function BulkDeleteDialog(p: {
+  open: boolean;
+  onClose: () => void;
+  busy: { done: number; total: number } | null;
+  failed: boolean;
+  n: number;
+  summary: { perSpace: [ID, number][]; cur: [string, Minor][]; lo: string; hi: string };
+  nameOf: (id: ID) => string;
+  fmt: (v: Minor, c: Currency) => string;
+  onConfirm: () => void;
+}) {
+  const bp = useBreakpoint();
+  const Box = bp === 'phone' ? Sheet : Modal;
+  const { perSpace, cur, lo, hi } = p.summary;
+  const day = (d: string) => (d ? fmtDate(d, { day: 'numeric', month: 'short', year: 'numeric' }) : '');
+  return (
+    <Box open={p.open} title={t('tx.bulkDelTitle')} onClose={p.onClose} dismissible={!p.busy} class="txp-deldlg">
+      <div class="txp-del">
+        <p class="txp-del-n">{t('tx.bulkDelCount', { n: p.n })}</p>
+        <ul class="txp-del-list">
+          {perSpace.map(([id, n]) => (
+            <li key={id}>{t('tx.bulkDelSpace', { space: p.nameOf(id), n })}</li>
+          ))}
+        </ul>
+        <p class="txp-del-range">{t('tx.bulkDelRange', { from: day(lo), to: day(hi) })}</p>
+        <div>
+          <p class="txp-del-label">{t('tx.bulkDelTotals')}</p>
+          <ul class="txp-del-list">
+            {cur.map(([c, v]) => (
+              <li key={c}>{(v > 0 ? '+' : '') + p.fmt(v, c)}</li>
+            ))}
+          </ul>
+        </div>
+        <p class="txp-del-warn">{t('tx.bulkDelWarn')}</p>
+        {p.busy ? null : (
+          <a class="txp-del-backup" href="#/settings">
+            {t('tx.bulkDelBackup')}
+          </a>
+        )}
+        {p.busy ? (
+          <p role="status" class="note">
+            {t('tx.bulkDelProgress', { done: p.busy.done, total: p.busy.total })}
+          </p>
+        ) : null}
+        {p.failed && !p.busy ? (
+          <p class="error" role="alert">
+            {t('tx.bulkDelFailed', { n: p.n })}
+          </p>
+        ) : null}
+        <div class="txf-actions">
+          <span class="txf-spacer" />
+          <Button variant="outline" disabled={!!p.busy} onClick={p.onClose}>
+            {t('tx.cancel')}
+          </Button>
+          <Button class="danger" disabled={!!p.busy || p.n === 0} onClick={p.onConfirm}>
+            {p.failed ? t('tx.bulkDelRetry') : t('tx.bulkDelConfirm', { n: p.n })}
+          </Button>
+        </div>
+      </div>
+    </Box>
   );
 }
