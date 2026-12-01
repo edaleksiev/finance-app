@@ -5,7 +5,7 @@ import { todayISO, type Period } from '../../core/period';
 import { scopeBalances, scopeTotals, series, type ScopeTotals, type Spaces } from '../../domain/aggregate';
 import { primaryCurrency } from '../../domain/due';
 import {
-  RANGE_KINDS, bucketFor, categoryRows, checkCustom, deltaPct, memberRows, monthSlices, presetRange, previousRange, rangeDays, yearOverYear,
+  RANGE_KINDS, bucketFor, categoryRows, checkCustom, deltaPct, memberRows, monthSlices, parseOffset, presetRange, previousRange, shiftedRange, rangeDays, yearOverYear,
   type Bucket, type CategoryRow, type CustomError, type DateRange, type RangeKind,
 } from '../../domain/reports';
 import type { ID } from '../../domain/types';
@@ -30,7 +30,7 @@ import { useApp } from '../store';
 
 // ---------- URL state: ?range=week|month|period|year|custom&from=&to=&cur= ----------
 
-export interface ReportQuery { kind: RangeKind; from?: string; to?: string; cur?: string }
+export interface ReportQuery { kind: RangeKind; from?: string; to?: string; cur?: string; /** presets: steps back from the current range (integer <= 0, absent = 0) */ o?: number }
 
 export function reportQs(q: ReportQuery): string {
   const s = new URLSearchParams();
@@ -40,6 +40,7 @@ export function reportQs(q: ReportQuery): string {
     s.set('to', q.to ?? '');
   }
   if (q.cur) s.set('cur', q.cur);
+  if (q.kind !== 'custom' && q.o && q.o < 0) s.set('o', String(q.o));
   return s.toString();
 }
 
@@ -54,12 +55,16 @@ export interface ReportModel {
   single: boolean;
   scopeName: string;
   kind: RangeKind;
+  /** steps back from the current range (0 = current; presets only) */
+  offset: number;
   /** the URL asked for a custom range that is not valid (the month is shown instead) */
   customError: CustomError | null;
   range: DateRange;
   prev: DateRange;
   rangeLabel: string;
   prevLabel: string;
+  /** label of the range after the selected one (presets, offset < 0) */
+  nextLabel: string;
   currencies: Currency[];
   cur: Currency;
   /** the currency came from the URL (kept in links) */
@@ -96,8 +101,9 @@ export function buildReport(engine: ScreenEngine, spaceIds: ID[], q: Record<stri
   let kind: RangeKind = (RANGE_KINDS as string[]).includes(q.range) ? (q.range as RangeKind) : fallback;
   if (kind === 'period' && !single) kind = 'month';
   const customError = kind === 'custom' ? checkCustom(q.from, q.to) : null;
-  const range: DateRange =
-    kind === 'custom' ? (customError ? presetRange('month', today) : { from: q.from, to: q.to }) : presetRange(kind, today, startDay);
+  const shift = kind === 'custom' ? null : shiftedRange(kind, today, startDay, parseOffset(q.o));
+  const offset = shift?.offset ?? 0;
+  const range: DateRange = shift ? shift.range : customError ? presetRange('month', today) : { from: q.from, to: q.to };
   const prev = previousRange(kind === 'custom' && customError ? 'month' : kind, range, startDay);
 
   const bal = scopeBalances(sp, today);
@@ -130,11 +136,13 @@ export function buildReport(engine: ScreenEngine, spaceIds: ID[], q: Record<stri
     single,
     scopeName: single ? spaceName(sp[0].state, sp[0].id) : t('dash.allSpaces'),
     kind,
+    offset,
     customError,
     range,
     prev,
     rangeLabel: labelOf(kind === 'custom' && customError ? 'month' : kind, range),
     prevLabel: labelOf(kind === 'custom' && customError ? 'month' : kind, prev),
+    nextLabel: shift && offset < 0 ? labelOf(kind as Exclude<RangeKind, 'custom'>, shiftedRange(kind as Exclude<RangeKind, 'custom'>, today, startDay, offset + 1).range) : '',
     currencies,
     cur,
     curPicked,
@@ -318,9 +326,9 @@ export function Reports(p: ScreenCtx) {
   const fmt = (v: Minor) => formatAmount(v, m.cur, nf);
   const trusted = app.settings.mode === 'trusted';
 
-  const base: ReportQuery = { kind: m.kind, from: m.range.from, to: m.range.to, cur: m.curPicked ? m.cur : undefined };
+  const base: ReportQuery = { kind: m.kind, from: m.range.from, to: m.range.to, cur: m.curPicked ? m.cur : undefined, o: m.offset };
   const qs = reportQs(base);
-  const setKind = (kind: RangeKind) => go('/reports?' + reportQs({ ...base, kind }));
+  const setKind = (kind: RangeKind) => go('/reports?' + reportQs({ ...base, kind, o: 0 }));
   const setCur = (cur: Currency) => go('/reports?' + reportQs({ ...base, cur }));
 
   const shown = draft ?? { from: m.kind === 'custom' ? (rep.query.from ?? '') : m.range.from, to: m.kind === 'custom' ? (rep.query.to ?? '') : m.range.to };
@@ -350,6 +358,8 @@ export function Reports(p: ScreenCtx) {
   // a shared computer keeps a readable file after the app is locked: a second tap first
   const askExport = () => (trusted ? void doExport() : setConfirm(true));
 
+  const preset = m.kind !== 'custom';
+  const goOffset = (o: number) => go('/reports?' + reportQs({ ...base, o }));
   const kinds = RANGE_KINDS.filter((k) => k !== 'period' || m.single);
   const yoy = yoyData(m, metric);
   const yoyEmpty = yoy.every((x) => !x.a && x.b === 0);
@@ -360,10 +370,24 @@ export function Reports(p: ScreenCtx) {
       <div class="dash-head rep-head">
         <div class="dash-head-text">
           <h2 class="dash-title">{m.scopeName}</h2>
-          <p class="dash-period" data-testid="rep-range">
-            <Icon name="calendar" size={16} />
-            {m.rangeLabel}
-          </p>
+          {preset ? (
+            <div class="txp-nav rep-nav">
+              <button type="button" class="k-icon-btn" data-testid="rep-prev" aria-label={`${t('rep.prev')}: ${m.prevLabel}`} onClick={() => goOffset(m.offset - 1)}>
+                <Icon name="chevronLeft" />
+              </button>
+              <span class="txp-nav-label" data-testid="rep-range">
+                {m.rangeLabel}
+              </span>
+              <button type="button" class="k-icon-btn" data-testid="rep-next" aria-label={m.nextLabel ? `${t('rep.next')}: ${m.nextLabel}` : t('rep.next')} disabled={m.offset >= 0} onClick={() => goOffset(m.offset + 1)}>
+                <Icon name="chevronRight" />
+              </button>
+            </div>
+          ) : (
+            <p class="dash-period" data-testid="rep-range">
+              <Icon name="calendar" size={16} />
+              {m.rangeLabel}
+            </p>
+          )}
         </div>
         <div class="dash-head-actions rep-head-actions">
           <Button variant="outline" disabled={busy} onClick={askExport}>

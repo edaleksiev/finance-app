@@ -34,7 +34,7 @@ export function ReportPrint(p: ScreenCtx) {
   const { ctx, model: m } = rep;
   const nf = ctx.numberFormat;
   const fmt = (v: Minor) => formatAmount(v, m.cur, nf);
-  const back = `#/reports?${reportQs({ kind: m.kind, from: m.range.from, to: m.range.to, cur: m.curPicked ? m.cur : undefined })}`;
+  const back = `#/reports?${reportQs({ kind: m.kind, from: m.range.from, to: m.range.to, cur: m.curPicked ? m.cur : undefined, o: m.offset })}`;
   const yoyE = yoyData(m, 'expense');
   const yoyI = yoyData(m, 'income');
   const names = { a: String(m.year), b: String(m.year - 1) };

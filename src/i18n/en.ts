@@ -653,6 +653,8 @@ export const en = {
   'rep.col.space': 'Space',
   'rep.print.title': 'Financial report',
   'rep.print.generated': 'Generated',
+  'rep.prev': 'Previous',
+  'rep.next': 'Next',
   'rep.print.back': 'Back to reports',
   'rep.print.range': 'Range',
   'rep.print.currency': 'Currency',

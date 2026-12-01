@@ -655,6 +655,8 @@ export const tr: Record<keyof typeof en, string> = {
   'rep.col.space': 'Alan',
   'rep.print.title': 'Finans raporu',
   'rep.print.generated': 'Oluşturulma',
+  'rep.prev': 'Önceki',
+  'rep.next': 'Sonraki',
   'rep.print.back': 'Raporlara dön',
   'rep.print.range': 'Aralık',
   'rep.print.currency': 'Para birimi',

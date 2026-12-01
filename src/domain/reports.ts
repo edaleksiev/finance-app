@@ -56,6 +56,46 @@ export function presetRange(kind: Exclude<RangeKind, 'custom'>, today: string, s
   return { from: `${today.slice(0, 7)}-01`, to: monthEnd(today.slice(0, 7)) };
 }
 
+/** Earliest usable year of a navigated report range (matches custom dates). */
+const MIN_FROM = '2000-01-01';
+
+function shifted(kind: Exclude<RangeKind, 'custom'>, today: string, startDay: number, o: number): DateRange {
+  if (o === 0) return presetRange(kind, today, startDay);
+  if (kind === 'week') {
+    const from = addDays(mondayOf(today), 7 * o);
+    return { from, to: addDays(from, 6) };
+  }
+  if (kind === 'year') {
+    const y = String(Number(today.slice(0, 4)) + o).padStart(4, '0');
+    return { from: `${y}-01-01`, to: `${y}-12-31` };
+  }
+  const sd = kind === 'period' ? startDay : 1;
+  const p = shiftPeriod(periodOf(today, sd), o, sd);
+  return { from: p.start, to: p.end };
+}
+
+/** Parses the `o` URL value: an integer <= 0 (anything else, including future offsets, is 0). */
+export function parseOffset(v: unknown): number {
+  if (typeof v !== 'string' || !/^-\d{1,6}$/.test(v)) return 0;
+  const n = Number(v);
+  return n < 0 ? n : 0;
+}
+
+/**
+ * The preset range moved `offset` steps (week / month / pay period / year) into the past. A positive offset counts as 0;
+ * one that would reach before the year 2000 is clamped to the earliest range. Returns the offset actually used.
+ */
+export function shiftedRange(kind: Exclude<RangeKind, 'custom'>, today: string, startDay = 1, offset = 0): { range: DateRange; offset: number } {
+  let o = Math.min(0, Math.trunc(offset) || 0);
+  o = Math.max(o, -100_000);
+  let range = shifted(kind, today, startDay, o);
+  while (o < 0 && range.from < MIN_FROM) {
+    o += 1;
+    range = shifted(kind, today, startDay, o);
+  }
+  return { range, offset: o };
+}
+
 /**
  * The range to compare with: the previous week / month / pay period / year; for a custom range the same number
  * of days right before it.

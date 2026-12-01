@@ -1070,3 +1070,9 @@
 @media (max-width: 899.98px) {
   .mg-map-row { grid-template-columns: minmax(0, 1fr); }
 }
+
+/* Reports: range navigation (the Transactions period look) */
+.rep-nav { margin-top: 6px; }
+.rep-nav .k-icon-btn:disabled { opacity: 0.4; cursor: default; }
+@media (max-width: 1099.98px) { .rep-nav .k-icon-btn { width: 44px; height: 44px; min-height: 44px; } }
+@media (max-width: 699.98px) { .rep-nav { width: 100%; justify-content: space-between; } .rep-nav .txp-nav-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; } }

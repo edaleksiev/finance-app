@@ -13,7 +13,7 @@ import { MemoryRemote } from '../../src/storage/memoryRemote';
 import { PBKDF2_ITERATIONS } from '../../src/crypto/kdf';
 import { createVault, setKdfIterationsForTests } from '../../src/vault/vault';
 import type { ScreenSession } from '../../src/ui/ctx';
-import { bucketFor, categoryRows, checkCustom, memberRows, presetRange, previousRange, yearOverYear } from '../../src/domain/reports';
+import { bucketFor, categoryRows, checkCustom, memberRows, parseOffset, presetRange, previousRange, shiftedRange, yearOverYear } from '../../src/domain/reports';
 import readExcelFile from 'read-excel-file/node';
 import { exportExcelSpaces } from '../../src/export/excel';
 import { LineCompare } from '../../src/ui/charts/LineCompare';
@@ -104,6 +104,27 @@ describe('report ranges (pure)', () => {
     expect(previousRange('month', { from: '2026-03-01', to: '2026-03-31' })).toEqual({ from: '2026-02-01', to: '2026-02-28' });
     expect(previousRange('period', { from: '2026-11-26', to: '2026-12-25' }, 26)).toEqual({ from: '2026-10-26', to: '2026-11-25' });
     expect(previousRange('custom', { from: '2026-09-01', to: '2026-10-10' })).toEqual({ from: '2026-07-23', to: '2026-08-31' });
+  });
+
+  it('shifted ranges: o steps back for week / month / period / year, clamped', () => {
+    const T = '2026-11-27';
+    expect(shiftedRange('year', T, 1, -1)).toEqual({ range: { from: '2025-01-01', to: '2025-12-31' }, offset: -1 });
+    expect(shiftedRange('month', T, 1, -1).range).toEqual({ from: '2026-10-01', to: '2026-10-31' });
+    expect(shiftedRange('month', T, 1, -11).range).toEqual({ from: '2025-12-01', to: '2025-12-31' });
+    expect(shiftedRange('week', T, 1, -1).range).toEqual({ from: '2026-11-16', to: '2026-11-22' });
+    expect(shiftedRange('period', T, 26, -1).range).toEqual({ from: '2026-10-26', to: '2026-11-25' });
+    expect(shiftedRange('period', T, 26, -2).range).toEqual({ from: '2026-09-26', to: '2026-10-25' });
+    expect(shiftedRange('month', T, 1, 0).range).toEqual(presetRange('month', T));
+    expect(shiftedRange('month', T, 1, 5)).toEqual({ range: presetRange('month', T), offset: 0 });
+    // comparison of a shifted range is the range before it
+    expect(previousRange('year', shiftedRange('year', T, 1, -1).range)).toEqual({ from: '2024-01-01', to: '2024-12-31' });
+    // absurd offsets stop at the year 2000
+    expect(shiftedRange('year', T, 1, -99_999)).toEqual({ range: { from: '2000-01-01', to: '2000-12-31' }, offset: -26 });
+    expect(shiftedRange('month', T, 1, -100_000_000).range.from).toBe('2000-01-01');
+    expect(shiftedRange('week', T, 1, -99_999).range.from >= '2000-01-01').toBe(true);
+    expect(shiftedRange('period', T, 26, -99_999).range.from >= '2000-01-01').toBe(true);
+    expect(parseOffset('-3')).toBe(-3);
+    expect([parseOffset('2'), parseOffset('abc'), parseOffset('-1.5'), parseOffset(undefined), parseOffset('0')]).toEqual([0, 0, 0, 0, 0]);
   });
 
   it('custom ranges: valid dates, from <= to, at most 3 years', () => {
@@ -266,6 +287,39 @@ describe('Reports screen', () => {
     fireEvent.click(screen.getByRole('radio', { name: 'Custom' }));
     await settle();
     expect(location.hash).toBe('#/reports?range=custom&from=2026-01-01&to=2026-12-31');
+  });
+
+  it('arrows move the range back and forth; offset survives print and currency links; kind change resets it', async () => {
+    setScope({ kind: 'space', spaceId: 'fx' });
+    show('#/reports?range=year&cur=TRY');
+    expect(screen.getByTestId('rep-range').textContent).toBe('2026');
+    const next = screen.getByRole('button', { name: /^Next/ }) as HTMLButtonElement;
+    expect(next.disabled).toBe(true);
+    fireEvent.click(screen.getByRole('button', { name: 'Previous: 2025' }));
+    await settle();
+    expect(location.hash).toBe('#/reports?range=year&cur=TRY&o=-1');
+    expect(screen.getByTestId('rep-range').textContent).toBe('2025');
+    expect(screen.getByTestId('rep-yoy').textContent).toContain('2025');
+    expect(screen.getByRole('link', { name: /Print/ }).getAttribute('href')).toBe('#/reports/print?range=year&cur=TRY&o=-1');
+    expect((screen.getByRole('button', { name: 'Next: 2026' }) as HTMLButtonElement).disabled).toBe(false);
+    fireEvent.click(screen.getByRole('radio', { name: 'EUR' }));
+    await settle();
+    expect(location.hash).toContain('o=-1');
+    fireEvent.click(screen.getByRole('radio', { name: 'Month' }));
+    await settle();
+    expect(location.hash).not.toContain('o=');
+    expect(screen.getByTestId('rep-range').textContent).toBe('November 2026');
+  });
+
+  it('a future or garbage offset shows the current range; the print view keeps the offset in its back link', async () => {
+    vi.stubGlobal('print', vi.fn());
+    show('#/reports?range=month&o=3');
+    expect(screen.getByTestId('rep-range').textContent).toBe('November 2026');
+    cleanup();
+    location.hash = '#/reports/print?range=month&o=-2';
+    render(<ReportPrint engine={data().engine} session={sess()} />);
+    expect(screen.getByRole('link', { name: /Back to reports/ }).getAttribute('href')).toBe('#/reports?range=month&o=-2');
+    expect(document.body.textContent).toContain('September 2026');
   });
 
   it('Excel export covers the scope spaces for the range; ephemeral mode asks first', async () => {
