@@ -1,5 +1,5 @@
 import type { ComponentChildren } from 'preact';
-import { useState } from 'preact/hooks';
+import { useEffect, useState } from 'preact/hooks';
 import { formatAmount, parseAmount, type Currency, type Minor, type NumberFormat } from '../../core/money';
 import type { Debt, ID, SpaceState } from '../../domain/types';
 import { t, tn } from '../../i18n';
@@ -34,7 +34,7 @@ const linkedRec = (state: SpaceState, debtId: ID) =>
  * note needs a `put` of the whole loan, because a patch cannot remove a field. Payments are never touched. The currency
  * can change only while nothing (payment or recurring item) is linked: those carry the loan's currency.
  */
-function EditForm(p: { engine: ScreenEngine; spaceId: ID; state: SpaceState; debt: Debt; numberFormat: NumberFormat; onDone: () => void }) {
+function EditForm(p: { engine: ScreenEngine; spaceId: ID; state: SpaceState; debt: Debt; numberFormat: NumberFormat; onDone: () => void; onBusy: (b: boolean) => void }) {
   const { debt, state, numberFormat } = p;
   const dec = numberFormat.decimal;
   const saver = useSaver();
@@ -48,9 +48,12 @@ function EditForm(p: { engine: ScreenEngine; spaceId: ID; state: SpaceState; deb
   const [dueDay, setDueDay] = useState(String(debt.dueDay));
   const [note, setNote] = useState(debt.note ?? '');
   const [tried, setTried] = useState(false);
+  const onBusy = p.onBusy;
+  useEffect(() => onBusy(saver.busy), [saver.busy, onBusy]);
 
   const paid = linkedTx(state, debt.id).length;
-  const curEditable = paid === 0 && linkedRec(state, debt.id).length === 0;
+  const hasRec = linkedRec(state, debt.id).length > 0;
+  const curEditable = paid === 0 && !hasRec;
   const curOptions = currencies.includes(debt.currency) ? currencies : [debt.currency, ...currencies];
   const totalM = parseAmount(total);
   const instM = parseAmount(installment);
@@ -95,6 +98,7 @@ function EditForm(p: { engine: ScreenEngine; spaceId: ID; state: SpaceState; deb
         {field(t('debt.note'), <input type="text" value={note} autoComplete="off" onInput={(e) => setNote(e.currentTarget.value)} />)}
       </div>
       {!curEditable ? <p class="dle-hint">{t('debt.edit.currencyFixed', { currency: debt.currency })}</p> : null}
+      {hasRec ? <p class="dle-hint">{t('debt.edit.recurringHint')}</p> : null}
       {countN !== null && countN >= 1 && countN < paid ? <p class="dlp-warn" role="status">{t('debt.edit.countBelow', { n: paid })}</p> : null}
       {tried && !valid ? <p class="error" role="alert">{t('debt.invalid')}</p> : null}
       {saver.err ? <p class="error" role="alert">{t('common.saveFailed')}</p> : null}
@@ -106,10 +110,15 @@ function EditForm(p: { engine: ScreenEngine; spaceId: ID; state: SpaceState; deb
   );
 }
 
+/** The edit form in a dialog; not dismissible (Esc, backdrop, close button) while a save is running. */
 export function DebtEditDialog(p: { open: boolean; onClose: () => void; engine: ScreenEngine; spaceId: ID; state: SpaceState; debt: Debt; numberFormat: NumberFormat }) {
+  const [busy, setBusy] = useState(false);
+  const close = () => {
+    if (!busy) p.onClose();
+  };
   return (
-    <TxDialog open={p.open} title={t('debt.edit.title')} onClose={p.onClose}>
-      {p.open ? <EditForm engine={p.engine} spaceId={p.spaceId} state={p.state} debt={p.debt} numberFormat={p.numberFormat} onDone={p.onClose} /> : null}
+    <TxDialog open={p.open} title={t('debt.edit.title')} onClose={close} dismissible={!busy}>
+      {p.open ? <EditForm engine={p.engine} spaceId={p.spaceId} state={p.state} debt={p.debt} numberFormat={p.numberFormat} onDone={p.onClose} onBusy={setBusy} /> : null}
     </TxDialog>
   );
 }

@@ -1,5 +1,9 @@
-import { describe, expect, it } from 'vitest';
-import { deleteDebt } from '../../src/ui/deleteDebt';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { periodOf } from '../../src/core/period';
+import { dueList } from '../../src/domain/due';
+import { forecastEnd } from '../../src/domain/forecast';
+import { pendingRecurring } from '../../src/domain/recurring';
+import { deleteDebt, keptRecurringEnd } from '../../src/ui/deleteDebt';
 import { fakeEngine, metaEv, put } from './fake';
 
 const SP = 's1';
@@ -26,8 +30,11 @@ const untouchedOthers = (st: ReturnType<ReturnType<typeof setup>['engine']['stat
   expect(st.tx.x1).toMatchObject({ note: 'Unrelated', amount: 700 });
 };
 
+beforeEach(() => vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-11-10T12:00:00') }));
+afterEach(() => vi.useRealTimers());
+
 describe('deleteDebt', () => {
-  it('keep: payments stay without the loan link, recurring kept without debtId, loan deleted last', async () => {
+  it('keep: payments stay without debtId (recurring link kept), recurring kept without debtId and ended, loan deleted last', async () => {
     const { engine, calls } = setup();
     const prog: [number, number][] = [];
     const r = await deleteDebt(engine, SP, 'd1', 'keep', (d, t) => prog.push([d, t]));
@@ -38,11 +45,14 @@ describe('deleteDebt', () => {
     ]);
     const st = engine.state(SP);
     expect(st.debt.d1).toBeUndefined();
-    expect(st.tx.p1).toEqual({ id: 'p1', kind: 'expense', date: '2026-09-20', amount: 10000, currency: 'USD', enteredBy: 'u1', categoryId: 'c1', note: 'First' });
+    expect(st.tx.p1).toEqual({
+      id: 'p1', kind: 'expense', date: '2026-09-20', amount: 10000, currency: 'USD', enteredBy: 'u1', recurringId: 'r1', recurringPeriod: '2026-09', categoryId: 'c1', note: 'First',
+    });
     expect(st.tx.p2).toEqual({ id: 'p2', kind: 'expense', date: '2026-10-20', amount: 10000, currency: 'USD', enteredBy: 'u1' });
     expect(st.tx.p3).toMatchObject({ amount: 9000, currency: 'EUR' });
     expect(st.tx.p3).not.toHaveProperty('debtId');
-    expect(st.recurring.r1).toEqual({ id: 'r1', name: 'Loan 1', kind: 'expense', amount: 10000, currency: 'USD', dayOfMonth: 20, fromPeriod: '2026-09', toPeriod: '2026-12', categoryId: 'c1' });
+    // ended at the period before the current one (2026-11): the deleted loan's installments do not come back as due
+    expect(st.recurring.r1).toEqual({ id: 'r1', name: 'Loan 1', kind: 'expense', amount: 10000, currency: 'USD', dayOfMonth: 20, fromPeriod: '2026-09', toPeriod: '2026-10', categoryId: 'c1' });
     untouchedOthers(st);
   });
 
@@ -60,7 +70,40 @@ describe('deleteDebt', () => {
     expect(st.debt.d1).toBeUndefined();
     expect(st.recurring.r1).toBeTruthy();
     expect(st.recurring.r1).not.toHaveProperty('debtId');
+    expect(st.recurring.r1.toPeriod).toBe('2026-10');
     untouchedOthers(st);
+  });
+
+  it('keep: the kept recurring item still shows the periods the payments settled as paid', async () => {
+    const { engine } = setup();
+    const p = periodOf('2026-09-01', 1);
+    const before = forecastEnd(engine.state(SP), p, '2026-09-25', 'USD', 1);
+    await deleteDebt(engine, SP, 'd1', 'keep');
+    const st = engine.state(SP);
+    expect(pendingRecurring(st, p).find((r) => r.rec.id === 'r1')).toMatchObject({ paid: true, paidTx: { id: 'p1' } });
+    const due = dueList([{ id: SP, state: st }], '2026-10-10', 30);
+    expect(due.some((i) => i.key.includes(':r1:2026-09'))).toBe(false);
+    expect(forecastEnd(st, p, '2026-09-25', 'USD', 1)).toEqual(before);
+    // nothing of the deleted loan comes due in the current period or later
+    expect(dueList([{ id: SP, state: st }], '2026-11-10', 60).some((i) => i.key.includes(':r1:') && i.date >= '2026-11-01')).toBe(false);
+  });
+
+  it('a recurring item that already ended earlier keeps its end; an open-ended one is ended', async () => {
+    const { engine } = fakeEngine({
+      [SP]: [
+        metaEv({ id: SP, name: 'Space 1', currencies: ['USD'], baseCurrency: 'USD', periodStartDay: 26, members: [] }),
+        put('debt', 'd1', { name: 'Loan 1', currency: 'USD', total: 100, installment: 10, count: 10, firstDue: '2026-01-20', dueDay: 20 }),
+        put('recurring', 'ra', { name: 'A', kind: 'expense', amount: 10, currency: 'USD', dayOfMonth: 20, fromPeriod: '2026-01', toPeriod: '2026-03', debtId: 'd1' }),
+        put('recurring', 'rb', { name: 'B', kind: 'expense', amount: 10, currency: 'USD', dayOfMonth: 20, fromPeriod: '2026-01', debtId: 'd1' }),
+      ],
+    });
+    await deleteDebt(engine, SP, 'd1', 'delete');
+    const st = engine.state(SP);
+    expect(st.recurring.ra.toPeriod).toBe('2026-03');
+    // start day 26: 10 Nov is in period 2026-11, so the last one is 2026-10
+    expect(st.recurring.rb.toPeriod).toBe('2026-10');
+    expect(keptRecurringEnd('2026-11-27', 26)).toBe('2026-11'); // 27 Nov is in period 2026-12
+    expect(keptRecurringEnd('2026-01-05', 1)).toBe('2025-12');
   });
 
   it.each(['keep', 'delete'] as const)('%s: stops at the first failure and a retry finishes without repeating work', async (mode) => {

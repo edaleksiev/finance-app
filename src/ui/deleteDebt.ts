@@ -1,4 +1,4 @@
-import { unlinkedRecord } from '../domain/debtLink';
+import { periodOf, shiftPeriod, todayISO } from '../core/period';
 import type { Event, ID } from '../domain/types';
 import type { ScreenEngine } from './ctx';
 
@@ -17,10 +17,19 @@ function plan(engine: ScreenEngine, spaceId: ID, debtId: ID, mode: DeleteDebtMod
   ];
 }
 
+/** Last period a kept recurring item of a deleted loan may run: the one before the current period (same keys as fromPeriod/toPeriod). */
+export function keptRecurringEnd(today: string, startDay: number): string {
+  return shiftPeriod(periodOf(today, startDay), -1, startDay).key;
+}
+
+/** The earlier of the item's own end and `last`: an end is never extended. */
+const endedTo = (toPeriod: string | undefined, last: string) => (toPeriod !== undefined && toPeriod < last ? toPeriod : last);
+
 /**
  * Deletes a loan safely. In order: each payment (a transaction with this `debtId`) is either kept as a normal expense
- * (`put` without `debtId` and without the link to this loan's recurring item: a patch cannot remove fields) or deleted;
- * each recurring item of the loan is kept as a normal one (`put` without `debtId`); the loan itself goes last.
+ * (`put` without `debtId` only, a patch cannot remove fields; its recurring link stays, so settled periods stay paid) or
+ * deleted; each recurring item of the loan is kept as a normal one (`put` without `debtId`) and ended at the period before
+ * the current one (never extended), so the deleted loan's installments do not come back as due; the loan goes last.
  * Stops at the first failure (`failedAt` = index of the failed step). Calling it again recomputes the remaining work
  * from the current state, so a retry continues where the last run stopped and never repeats a finished step.
  */
@@ -30,8 +39,11 @@ export async function deleteDebt(
   debtId: ID,
   mode: DeleteDebtMode,
   onProgress?: (done: number, total: number) => void,
+  today: string = todayISO(),
 ): Promise<{ done: number; total: number; failedAt: number | null }> {
   const steps = plan(engine, spaceId, debtId, mode);
+  const startDay = engine.state(spaceId).meta?.periodStartDay ?? 1;
+  const lastKey = keptRecurringEnd(today, startDay);
   let done = 0;
   for (let i = 0; i < steps.length; i++) {
     const st = steps[i];
@@ -41,13 +53,17 @@ export async function deleteDebt(
         const tx = s.tx[st.key];
         if (tx && tx.debtId === debtId) {
           if (st.op === 'del') await engine.record(spaceId, { op: 'del', type: 'tx', key: st.key });
-          else await engine.record(spaceId, { op: 'put', type: 'tx', key: st.key, data: unlinkedRecord(s, tx, debtId) });
+          else {
+            // only debtId goes: the recurring link stays, so the periods it settled stay paid for the kept recurring item
+            const { id: _id, debtId: _d, ...data } = tx;
+            await engine.record(spaceId, { op: 'put', type: 'tx', key: st.key, data });
+          }
         }
       } else if (st.type === 'recurring') {
         const rec = s.recurring[st.key];
         if (rec && rec.debtId === debtId) {
           const { id: _id, debtId: _d, ...data } = rec;
-          await engine.record(spaceId, { op: 'put', type: 'recurring', key: st.key, data });
+          await engine.record(spaceId, { op: 'put', type: 'recurring', key: st.key, data: { ...data, toPeriod: endedTo(rec.toPeriod, lastKey) } });
         }
       } else if (s.debt[debtId]) {
         await engine.record(spaceId, { op: 'del', type: 'debt', key: debtId });

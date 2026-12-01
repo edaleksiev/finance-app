@@ -21,11 +21,11 @@ export const validDate = (d: string): boolean =>
   /^\d{4}-\d{2}-\d{2}$/.test(d) && !Number.isNaN(Date.parse(d + 'T00:00:00Z')) && new Date(d + 'T00:00:00Z').toISOString().slice(0, 10) === d;
 
 /** The add/edit form's frame: a centred Modal on desktop and tablet, a bottom Sheet on a phone. */
-export function TxDialog(p: { open: boolean; title: string; onClose: () => void; children?: ComponentChildren }) {
+export function TxDialog(p: { open: boolean; title: string; onClose: () => void; dismissible?: boolean; children?: ComponentChildren }) {
   const bp = useBreakpoint();
   const Box = bp === 'phone' ? Sheet : Modal;
   return (
-    <Box open={p.open} title={p.title} onClose={p.onClose} class="txf-box">
+    <Box open={p.open} title={p.title} onClose={p.onClose} dismissible={p.dismissible} class="txf-box">
       {p.children}
     </Box>
   );

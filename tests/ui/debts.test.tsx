@@ -575,6 +575,7 @@ describe('loan edit and delete', () => {
     expect(within(dlg).getByText('3 payments are linked to this loan')).toBeTruthy();
     expect(within(dlg).getByText('200,00 USD')).toBeTruthy();
     expect(within(dlg).getByText('90,00 €')).toBeTruthy();
+    expect(within(dlg).getByText('Fixed payments of this loan (they will be kept without the link and ended)')).toBeTruthy();
     expect(within(dlg).getByText('Debt 1 monthly')).toBeTruthy();
     expect(within(dlg).getByRole('link', { name: 'Download a backup first' }).getAttribute('href')).toBe('#/settings');
     expect((within(dlg).getByLabelText('Keep the payments as normal expenses') as HTMLInputElement).checked).toBe(true);
@@ -593,6 +594,37 @@ describe('loan edit and delete', () => {
     expect(Object.values(st.tx).filter((x) => x.debtId)).toEqual([expect.objectContaining({ id: 'o1', debtId: 'd2' })]);
     expect(Object.keys(st.tx)).toHaveLength(4);
     expect(st.recurring.r1).not.toHaveProperty('debtId');
+    expect(st.recurring.r1.toPeriod).toBe('2026-10');
+    expect(st.tx.p1).toMatchObject({ recurringId: 'r1', recurringPeriod: '2026-09' });
+  });
+
+  it('edit explains where the fixed payment is edited when the loan has one', () => {
+    show(edSeed());
+    expect(within(openEdit()).getByText('The amount and day of the linked fixed payment are changed on the Recurring payments screen.')).toBeTruthy();
+    cleanup();
+    show(fakeEngine({ s1: [...base(), put('debt', 'd1', loan)] }));
+    expect(within(openEdit()).queryByText(/linked fixed payment/)).toBeNull();
+  });
+
+  it('the edit dialog cannot be dismissed while saving', async () => {
+    const f = edSeed();
+    let release!: () => void;
+    const rec = f.engine.record;
+    f.engine.record = async (s, e) => {
+      await new Promise<void>((r) => (release = r));
+      return rec(s, e);
+    };
+    show(f);
+    const dlg = openEdit();
+    set(dlg, 'Name', 'Debt X');
+    fireEvent.click(within(dlg).getByRole('button', { name: 'Save changes' }));
+    await waitFor(() => expect((within(dlg).getByRole('button', { name: 'Cancel' }) as HTMLButtonElement).disabled).toBe(true));
+    expect(within(dlg).queryByRole('button', { name: 'Close' })).toBeNull();
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(screen.getByRole('dialog', { name: 'Edit loan' })).toBeTruthy();
+    release();
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(f.engine.state('s1').debt.d1.name).toBe('Debt X');
   });
 
   it('delete with "delete the payments too", after a failure midway a retry finishes', async () => {
