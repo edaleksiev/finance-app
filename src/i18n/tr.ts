@@ -722,6 +722,8 @@ export const tr: Record<keyof typeof en, string> = {
   'import.row.nothing': 'Bu eşlemeyle içe aktarılacak bir şey yok.',
   'import.row.skipped': '{n} satır atlandı.',
   'import.row.skipped.one': '{n} satır atlandı.',
+  'import.row.mapSkipped': 'Kategori eşlemesi nedeniyle {n} satır atlandı.',
+  'import.row.mapSkipped.one': 'Kategori eşlemesi nedeniyle {n} satır atlandı.',
   'import.row.skip.noDate': '{n} geçerli tarihi olmayan',
   'import.row.skip.noAmount': '{n} tutarı sayı olmayan',
   'import.row.skip.zero': '{n} tutarı 0 olan',

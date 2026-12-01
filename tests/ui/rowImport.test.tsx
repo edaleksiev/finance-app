@@ -3,7 +3,7 @@ import writeExcelFile from 'write-excel-file/universal';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/preact';
 import { Import } from '../../src/ui/screens/Import';
-import { resetStoreForTests } from '../../src/ui/store';
+import { resetStoreForTests, setScope } from '../../src/ui/store';
 import { setLang } from '../../src/i18n';
 import { fakeEngine, metaEv, put, session } from './fake';
 
@@ -142,5 +142,32 @@ describe('Row import', () => {
     fireEvent.change(screen.getByLabelText('Amount column'), { target: { value: '1' } });
     await screen.findByText('Preview');
     expect(screen.getByRole('button', { name: 'Import 1 records' })).toBeTruthy();
+  });
+
+  it('a category with only positive rows defaults to Income and offers no name field', async () => {
+    await open(await book([{ sheet: 'Data', data: [HEAD, ...DATA] }]));
+    expect(value('Category for Pay')).toBe('income');
+    expect(screen.queryByLabelText('New category name for Pay')).toBeNull();
+    expect(screen.getByLabelText('New category name for Fun')).toBeTruthy();
+  });
+
+  it('explains rows skipped by the mapping', async () => {
+    await open(await book([{ sheet: 'Data', data: [HEAD, ...DATA] }]));
+    expect(screen.queryByText(/skipped by the category mapping/)).toBeNull();
+    fireEvent.change(screen.getByLabelText('Category for Fun'), { target: { value: 'skip' } });
+    expect(screen.getByText('1 row skipped by the category mapping.')).toBeTruthy();
+  });
+
+  it('defaults the target space to the single space the view is scoped to', async () => {
+    const eng = fakeEngine({
+      s1: [metaEv({ id: 's1', name: 'Space 1', currencies: ['USD'], baseCurrency: 'USD', periodStartDay: 1, members })],
+      s2: [metaEv({ id: 's2', name: 'Space 2', currencies: ['USD'], baseCurrency: 'USD', periodStartDay: 1, members })],
+    });
+    setScope({ kind: 'space', spaceId: 's2' });
+    render(<Import engine={eng.engine} session={session(['s1', 's2'])} />);
+    fireEvent.click(screen.getByRole('radio', { name: 'Transaction list (one row per transaction)' }));
+    fireEvent.change(screen.getByLabelText('Workbook (.xlsx)'), { target: { files: [await book([{ sheet: 'Data', data: [HEAD, DATA[0]] }])] } });
+    await screen.findByText('Preview');
+    expect(value('Target space')).toBe('s2');
   });
 });

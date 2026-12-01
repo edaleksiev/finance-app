@@ -6,6 +6,7 @@ import { readWorkbook, type CommitResult, type Workbook } from '../../import/exc
 import { commitRowImport, detectRowColumns, fileCategories, parseRowSheet, planRowImport, type CategoryChoice, type RowColumns, type SkipReason } from '../../import/rows';
 import { t, tn } from '../../i18n';
 import { parseInt10 } from '../components/forms';
+import { useScope } from '../hooks';
 import { spaceName, useCtx, userSpaceIds, type ScreenCtx } from '../ctx';
 import { Button } from '../kit/Button';
 import { Card } from '../kit/Card';
@@ -40,8 +41,11 @@ export function RowImport(p: ScreenCtx) {
   const [busy, setBusy] = useState(false);
   const inflight = useRef(false);
 
+  const { scope } = useScope(p.session);
   const ids = ctx ? userSpaceIds(ctx.session) : [];
-  const tgt = ids.includes(target) ? target : ids[0] ?? '';
+  // default target: the single space the view is scoped to (when held), else the first held space
+  const scoped = scope.kind === 'space' && ids.includes(scope.spaceId) ? scope.spaceId : undefined;
+  const tgt = ids.includes(target) ? target : scoped ?? ids[0] ?? '';
   const targetState = ctx && tgt ? ctx.engine.state(tgt) : undefined;
   const sh = wb?.sheets.find((s) => s.name === sheet) ?? wb?.sheets[0];
 
@@ -67,9 +71,12 @@ export function RowImport(p: ScreenCtx) {
   );
   const fileCats = useMemo(() => fileCategories(importable, baseCurrency), [importable, baseCurrency]);
 
+  const noExpense = (name: string) => fileCats.find((x) => x.name === name)?.byCurrency.every((b) => b.expense === 0) ?? false;
   const pickOf = (name: string): string => {
     const own = picks[name];
     if (own !== undefined && (!own.startsWith('e:') || cats.some((c) => c.id === own.slice(2)))) return own;
+    // income never gets a category: a category without expense rows defaults to Income
+    if (noExpense(name)) return 'income';
     const hit = name.trim() ? cats.find((c) => c.name.trim().toLowerCase() === name.trim().toLowerCase()) : undefined;
     return hit ? `e:${hit.id}` : 'new';
   };
@@ -165,6 +172,7 @@ export function RowImport(p: ScreenCtx) {
   const totals = Object.entries(plan?.totals ?? {});
   const skippedBy = (r: SkipReason) => parsed?.skipped.filter((s) => s.reason === r).length ?? 0;
   const skippedTotal = parsed?.skipped.length ?? 0;
+  const mapSkipped = (parsed?.items ?? []).filter((i) => choiceOf(i.category).kind === 'skip').length;
   const curSkipped = plan?.skippedCurrency ?? [];
   const curSkippedCodes = [...new Set(curSkipped.map((i) => i.currency ?? ''))].join(', ');
   const choiceOpts = [
@@ -233,7 +241,7 @@ export function RowImport(p: ScreenCtx) {
                       {choiceOpts.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
                     </select>
                   </div>
-                  {v === 'new' ? (
+                  {v === 'new' && !noExpense(c.name) ? (
                     <div class="field">
                       <input type="text" aria-label={t('import.row.newNameFor', { name: label })} placeholder={t('import.row.newNamePh')} value={newNames[c.name] ?? c.name} onInput={(e) => { setNewNames({ ...newNames, [c.name]: e.currentTarget.value }); resetOutput(); }} />
                     </div>
@@ -290,6 +298,7 @@ export function RowImport(p: ScreenCtx) {
               {REASONS.filter((r) => skippedBy(r) > 0).map((r) => t(SKIP_KEY[r], { n: skippedBy(r) })).join('; ')}
             </p>
           ) : null}
+          {mapSkipped > 0 ? <p class="note">{tn('import.row.mapSkipped', mapSkipped)}</p> : null}
           {curSkipped.length > 0 ? <p class="note" role="status">{tn('import.row.currencySkipped', curSkipped.length, { cur: curSkippedCodes })}</p> : null}
           <div class="mg-actions">
             <Button disabled={busy || recordable === 0 || !ids.includes(tgt)} onClick={() => void commit()}>

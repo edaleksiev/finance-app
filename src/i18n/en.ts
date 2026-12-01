@@ -720,6 +720,8 @@ export const en = {
   'import.row.nothing': 'Nothing to import with this mapping.',
   'import.row.skipped': '{n} rows skipped.',
   'import.row.skipped.one': '{n} row skipped.',
+  'import.row.mapSkipped': '{n} rows skipped by the category mapping.',
+  'import.row.mapSkipped.one': '{n} row skipped by the category mapping.',
   'import.row.skip.noDate': '{n} without a valid date',
   'import.row.skip.noAmount': '{n} without a number as amount',
   'import.row.skip.zero': '{n} with amount 0',

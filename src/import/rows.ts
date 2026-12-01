@@ -69,17 +69,20 @@ const WORD_RE = Object.fromEntries(
   }),
 ) as Record<Field, RegExp>;
 
+/** value-date column names (preferred last: the booking date is the transaction's date) */
+const VALUE_DATE_RE = /(?:^|[^\p{L}\p{N}])(?:valuta|wertstellung|value)/u;
+
 function headerCandidate(row: Cell[] | undefined): Omit<RowColumns, 'headerRow'> | null {
   const cells = (row ?? []).map((c) => (typeof c === 'string' ? fold(c.trim()) : ''));
   const used = new Set<number>();
-  const find = (f: Field): number | null => {
-    const i = cells.findIndex((t, i) => t !== '' && !used.has(i) && WORD_RE[f].test(t));
+  const find = (f: Field, only: (t: string) => boolean = () => true): number | null => {
+    const i = cells.findIndex((t, i) => t !== '' && !used.has(i) && WORD_RE[f].test(t) && only(t));
     if (i < 0) return null;
     used.add(i);
     return i;
   };
   // order matters: specific columns claim their cell before the broader note words ("text") can
-  const date = find('date');
+  const date = find('date', (t) => !VALUE_DATE_RE.test(t)) ?? find('date'); // booking date before value date
   const amount = find('amount');
   if (date === null || amount === null) return null;
   const currency = find('currency');
@@ -123,7 +126,7 @@ function dateCellDay(c: Date): string | null {
 }
 
 /**
- * Date cell, 'YYYY-MM-DD', 'DD.MM.YYYY' or 'DD/MM/YYYY' (a trailing time is ignored).
+ * Date cell, 'YYYY-MM-DD', 'DD.MM.YYYY', 'DD/MM/YYYY' or the same with a two-digit year (20yy) (a trailing time is ignored).
  * Slash dates are read day-first, as in the en/tr/de bank files this import is for (never US month-first).
  */
 export function rowDate(c: Cell | undefined): string | null {
@@ -134,18 +137,23 @@ export function rowDate(c: Cell | undefined): string | null {
   if (m) return validYmd(+m[1], +m[2], +m[3]);
   m = /^(\d{1,2})[./](\d{1,2})[./](\d{4})(?:\s.*)?$/.exec(s);
   if (m) return validYmd(+m[3], +m[2], +m[1]);
+  m = /^(\d{1,2})[./](\d{1,2})[./](\d{2})(?:\s.*)?$/.exec(s); // two-digit year: 20yy
+  if (m) return validYmd(2000 + +m[3], +m[2], +m[1]);
   return null;
 }
 
-const CURRENCY_TOKEN = '(?:[€$£₺]|EUR|USD|GBP|CHF|TRY|TL|JPY|CAD|AUD|SEK|NOK|DKK|PLN|CZK|HUF|RON|BGN|RUB|CNY)';
+const CURRENCY_TOKEN = '([€$£₺]|EUR|USD|GBP|CHF|TRY|TL|JPY|CAD|AUD|SEK|NOK|DKK|PLN|CZK|HUF|RON|BGN|RUB|CNY)';
 const AMOUNT_RE = new RegExp(`^([-−+]?)${CURRENCY_TOKEN}?([-−+]?)([0-9.,]+)([-−]?)${CURRENCY_TOKEN}?([-−]?)$`, 'i');
+const SYMBOL_CODE: Record<string, string> = { '€': 'EUR', $: 'USD', '£': 'GBP', '₺': 'TRY', TL: 'TRY' };
+const codeOf = (tok: string | undefined) => (tok ? SYMBOL_CODE[tok.toUpperCase()] ?? tok.toUpperCase() : null);
 
 /**
- * Signed minor units: numbers as-is; strings like "-8,05", "1.234,56", "1,234.50", "−€8,05", "€ -8,05", "8,05-",
+ * Signed minor units plus the currency written next to the number (ISO code: € EUR, $ USD, £ GBP, ₺/TL TRY, codes as-is; null when none).
+ * Numbers as-is; strings like "-8,05", "1.234,56", "1,234.50", "−€8,05", "€ -8,05", "8,05-",
  * "EUR -1.234,56" or "(8,05)" (negative). Only a currency symbol/code may accompany the number ("Ref 12" → null).
  */
-export function rowAmount(c: Cell | undefined): Minor | null {
-  if (typeof c === 'number') return Number.isFinite(c) ? Math.round(c * 100) : null;
+export function rowAmountCurrency(c: Cell | undefined): { amount: Minor; currency: string | null } | null {
+  if (typeof c === 'number') return Number.isFinite(c) ? { amount: Math.round(c * 100), currency: null } : null;
   if (typeof c !== 'string') return null;
   let s = c.replace(/[\s\u00a0\u202f]/g, '');
   let paren = false;
@@ -153,12 +161,17 @@ export function rowAmount(c: Cell | undefined): Minor | null {
   if (p) { paren = true; s = p[1]; }
   const m = AMOUNT_RE.exec(s);
   if (!m) return null;
-  const signs = [m[1], m[2], m[4], m[5]].filter(Boolean);
+  const signs = [m[1], m[3], m[5], m[7]].filter(Boolean);
   if (signs.length > 1 || (paren && signs.length)) return null;
-  const v = parseAmount(m[3]);
+  const v = parseAmount(m[4]);
   if (v === null) return null;
   const neg = paren || (signs.length === 1 && signs[0] !== '+');
-  return neg ? -v || 0 : v;
+  return { amount: neg ? -v || 0 : v, currency: codeOf(m[2] ?? m[6]) };
+}
+
+/** Signed minor units of an amount cell (see rowAmountCurrency). */
+export function rowAmount(c: Cell | undefined): Minor | null {
+  return rowAmountCurrency(c)?.amount ?? null;
 }
 
 const blank = (r: Cell[] | undefined) => !r || r.every((c) => textOf(c) === '');
@@ -173,11 +186,13 @@ export function parseRowSheet(rows: Cell[][], cols: RowColumns): { items: Parsed
     if (blank(r)) continue;
     const date = rowDate(r[cols.date]);
     if (!date) { skipped.push({ row, reason: 'noDate' }); continue; }
-    const amount = rowAmount(r[cols.amount]);
-    if (amount === null) { skipped.push({ row, reason: 'noAmount' }); continue; }
+    const am = rowAmountCurrency(r[cols.amount]);
+    if (am === null) { skipped.push({ row, reason: 'noAmount' }); continue; }
+    const amount = am.amount;
     if (amount === 0) { skipped.push({ row, reason: 'zero' }); continue; }
     const cur = textOf(at(r, cols.currency)).toUpperCase();
-    items.push({ row, date, amount, currency: cur || null, note: textOf(at(r, cols.note)), category: textOf(at(r, cols.category)) });
+    // a currency column wins over a symbol/code written in the amount cell (should both be present and differ)
+    items.push({ row, date, amount, currency: cur || am.currency, note: textOf(at(r, cols.note)), category: textOf(at(r, cols.category)) });
   }
   return { items, skipped };
 }

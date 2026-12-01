@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 import type { Cell } from '../../src/import/excel';
 import { deterministicId } from '../../src/import/excel';
 import {
-  commitRowImport, detectRowColumns, rowAmount, rowDate, fileCategories, parseRowSheet, planRowImport,
+  commitRowImport, detectRowColumns, rowAmount, rowAmountCurrency, rowDate, fileCategories, parseRowSheet, planRowImport,
   type CategoryChoice, type ParsedRow, type RowColumns,
 } from '../../src/import/rows';
 import { fakeEngine, metaEv, put } from '../ui/fake';
@@ -36,6 +36,12 @@ const opts = (choices: Record<string, CategoryChoice> = {}) => ({ spaceId: SP, c
 const row = (date: string, amount: number, note = 'Corner shop', category = 'Food', currency: string | null = 'EUR', r = 0): ParsedRow => ({ row: r, date, amount, currency, note, category });
 
 describe('detectRowColumns', () => {
+  it('prefers the booking date over the value date', () => {
+    expect(detectRowColumns([['Valutadatum', 'Buchungstag', 'Betrag'], ['2024-01-20', '2024-01-19', -4.2]])).toMatchObject({ date: 1, amount: 2 });
+    expect(detectRowColumns([['Value date', 'Date', 'Amount'], ['2024-01-20', '2024-01-19', -4.2]])).toMatchObject({ date: 1, amount: 2 });
+    expect(detectRowColumns([['Valuta', 'Betrag'], ['2024-01-20', -4.2]])).toMatchObject({ date: 0, amount: 1 });
+  });
+
   it('German compound headers match as a word suffix (invented generic bank layout)', () => {
     const rows: Cell[][] = [['Buchungstag', 'Wertstellung', 'Buchungstext', 'Betrag', 'Währung'], ['2024-01-19', '2024-01-20', 'Bakery', -4.2, 'EUR']];
     expect(detectRowColumns(rows)).toEqual({ headerRow: 0, date: 0, amount: 3, note: 2, currency: 4, category: null });
@@ -72,6 +78,34 @@ describe('detectRowColumns', () => {
       ['2024-01-02', 'Bakery', '-4,20'],
     ];
     expect(detectRowColumns(rows)).toEqual({ headerRow: 1, date: 0, amount: 2, note: 1, currency: null, category: null });
+  });
+});
+
+describe('rowAmountCurrency and two-digit years', () => {
+  it('returns the currency written next to the number as an ISO code', () => {
+    const cases: [string, string | null][] = [['€ 5', 'EUR'], ['$ 5', 'USD'], ['£5', 'GBP'], ['-8,05 ₺', 'TRY'], ['8,05 TL', 'TRY'], ['chf 1.234,56', 'CHF'], ['5', null]];
+    for (const [i, cur] of cases) expect([i, rowAmountCurrency(i)?.currency]).toEqual([i, cur]);
+    expect(rowAmountCurrency('-€8,05')).toEqual({ amount: -805, currency: 'EUR' });
+    expect(rowAmountCurrency(12)).toEqual({ amount: 1200, currency: null });
+  });
+  it('uses the amount currency when there is no currency column; a column wins when both are present', () => {
+    const rows: Cell[][] = [['Date', 'Amount', 'Currency'], ['2024-01-02', '$ 5', ''], ['2024-01-03', '€ 5', 'GBP'], ['2024-01-04', '7', '']];
+    expect(parseRowSheet(rows, { headerRow: 0, date: 0, amount: 1, note: null, currency: null, category: null }).items.map((i) => i.currency)).toEqual(['USD', 'EUR', null]);
+    expect(parseRowSheet(rows, { headerRow: 0, date: 0, amount: 1, note: null, currency: 2, category: null }).items.map((i) => i.currency)).toEqual(['USD', 'GBP', null]);
+  });
+  it('an amount currency the space does not hold is skipped and listed', () => {
+    const items = [{ ...row('2024-01-02', 500, 'a', 'X'), currency: 'USD' }];
+    const plan = planRowImport(items, { spaceId: 's', currencies: ['EUR'], baseCurrency: 'EUR', choices: {}, enteredBy: 'u' });
+    expect(plan.records).toHaveLength(0);
+    expect(plan.skippedCurrency).toHaveLength(1);
+  });
+  it('reads dd.mm.yy and dd/mm/yy as 20yy, rejects invalid ones', () => {
+    expect(rowDate('05.03.24')).toBe('2024-03-05');
+    expect(rowDate('5/3/24')).toBe('2024-03-05');
+    expect(rowDate('31.02.24')).toBeNull();
+    expect(rowDate('05.13.24')).toBeNull();
+    expect(rowDate('05.03.2')).toBeNull();
+    expect(rowDate('05.03.245')).toBeNull();
   });
 });
 

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/preact';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/preact';
 import { Transactions } from '../../src/ui/screens/Transactions';
 import { resetStoreForTests, setScope } from '../../src/ui/store';
 import { setLang } from '../../src/i18n';
@@ -728,5 +728,16 @@ describe('Transactions bulk fixes', () => {
     fireEvent.click(box('b1'));
     fireEvent.click(box('a1'));
     expect((screen.getByLabelText('Set category') as HTMLSelectElement).value).toBe('');
+  });
+
+  it('switching the scope clears the selection', async () => {
+    const { engine } = two();
+    view(engine, s12());
+    enter();
+    fireEvent.click(screen.getByRole('button', { name: /^Select all/ }));
+    expect(screen.getByText(/^[1-9]\d* selected$/)).toBeTruthy();
+    act(() => setScope({ kind: 'space', spaceId: 's1' }));
+    await waitFor(() => expect((screen.getByRole('button', { name: 'Delete selected' }) as HTMLButtonElement).disabled).toBe(true));
+    expect(screen.queryByText(/[1-9]\d* selected/)).toBeNull();
   });
 });

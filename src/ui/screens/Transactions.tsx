@@ -179,7 +179,7 @@ export function Transactions(p: ScreenCtx) {
     setPicked(new Map());
     setBulkErr(false);
     setDelErr(false);
-  }, [fCat, fMember, fType, fSpace, q, sel.range.start, sel.range.end]);
+  }, [fCat, fMember, fType, fSpace, q, sel.range.start, sel.range.end, spaceIds.join()]);
 
   const engine = ctx?.engine;
   const from = sel.range.start;
@@ -309,7 +309,14 @@ export function Transactions(p: ScreenCtx) {
     if (delBusy.current || picked.size === 0) return;
     delBusy.current = true;
     setDelErr(false);
-    const list = [...picked.values()];
+    const visible = new Set(rows.map((r) => r.key));
+    const list = [...picked.values()].filter((r) => visible.has(r.key));
+    if (list.length === 0) {
+      delBusy.current = false;
+      setPicked(new Map());
+      setDelOpen(false);
+      return;
+    }
     const hidden = hiddenLegs(list);
     // progress counts the hidden legs too: a row's leg is done together with the row
     const shown = (done: number) => done + hidden.filter((h) => h.i < done).length;
@@ -615,6 +622,10 @@ export function Transactions(p: ScreenCtx) {
               {allPicked ? t('tx.clearSelection') : t('tx.selectAll', { n: rows.length })}
             </Button>
             <Button class="danger" disabled={picked.size === 0} onClick={() => {
+                // a picked row that is no longer in the list (scope, filter or data changed) is never offered
+                const live = new Map([...picked].filter(([k]) => rows.some((r) => r.key === k)));
+                if (live.size !== picked.size) setPicked(live);
+                if (live.size === 0) return;
                 setDelErr(false);
                 setDelOpen(true);
               }}>
