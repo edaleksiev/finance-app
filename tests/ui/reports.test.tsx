@@ -13,7 +13,7 @@ import { MemoryRemote } from '../../src/storage/memoryRemote';
 import { PBKDF2_ITERATIONS } from '../../src/crypto/kdf';
 import { createVault, setKdfIterationsForTests } from '../../src/vault/vault';
 import type { ScreenSession } from '../../src/ui/ctx';
-import { bucketFor, categoryRows, checkCustom, memberRows, parseOffset, presetRange, previousRange, shiftedRange, yearOverYear } from '../../src/domain/reports';
+import { bucketFor, categoryRows, checkCustom, memberRows, minOffset, parseOffset, presetRange, previousRange, shiftedRange, yearOverYear } from '../../src/domain/reports';
 import readExcelFile from 'read-excel-file/node';
 import { exportExcelSpaces } from '../../src/export/excel';
 import { LineCompare } from '../../src/ui/charts/LineCompare';
@@ -123,6 +123,18 @@ describe('report ranges (pure)', () => {
     expect(shiftedRange('month', T, 1, -100_000_000).range.from).toBe('2000-01-01');
     expect(shiftedRange('week', T, 1, -99_999).range.from >= '2000-01-01').toBe(true);
     expect(shiftedRange('period', T, 26, -99_999).range.from >= '2000-01-01').toBe(true);
+    // the earliest offset is computed directly: exact, and the range there is the first one starting in 2000
+    expect(minOffset('year', T)).toBe(-26);
+    expect(minOffset('month', T)).toBe(-(26 * 12 + 10));
+    expect(shiftedRange('month', T, 1, minOffset('month', T)).range).toEqual({ from: '2000-01-01', to: '2000-01-31' });
+    expect(minOffset('week', T)).toBe(-1403); // Mon 2026-11-23 back to Mon 2000-01-03
+    expect(shiftedRange('week', T, 1, -1403).range.from).toBe('2000-01-03');
+    expect(shiftedRange('week', T, 1, -1404).range.from).toBe('2000-01-03');
+    // start day 26: period 2000-01 starts 1999-12-26, so the first usable one is 2000-02 (from 2000-01-26)
+    expect(shiftedRange('period', T, 26, minOffset('period', T, 26)).range.from).toBe('2000-01-26');
+    expect(minOffset('period', T, 1)).toBe(minOffset('month', T));
+    expect(minOffset('year', '2000-06-01')).toBe(0);
+    expect(shiftedRange('year', T, 1, -Number.MAX_SAFE_INTEGER).offset).toBe(-26);
     expect(parseOffset('-3')).toBe(-3);
     expect([parseOffset('2'), parseOffset('abc'), parseOffset('-1.5'), parseOffset(undefined), parseOffset('0')]).toEqual([0, 0, 0, 0, 0]);
   });
@@ -309,6 +321,18 @@ describe('Reports screen', () => {
     await settle();
     expect(location.hash).not.toContain('o=');
     expect(screen.getByTestId('rep-range').textContent).toBe('November 2026');
+  });
+
+  it('Previous is disabled at the earliest range (the year 2000); an older offset in the URL shows that range', () => {
+    show('#/reports?range=year&o=-26');
+    expect(screen.getByTestId('rep-range').textContent).toBe('2000');
+    expect((screen.getByTestId('rep-prev') as HTMLButtonElement).disabled).toBe(true);
+    cleanup();
+    show('#/reports?range=year&o=-999999');
+    expect(screen.getByTestId('rep-range').textContent).toBe('2000');
+    cleanup();
+    show('#/reports?range=year&o=-25');
+    expect((screen.getByTestId('rep-prev') as HTMLButtonElement).disabled).toBe(false);
   });
 
   it('a future or garbage offset shows the current range; the print view keeps the offset in its back link', async () => {

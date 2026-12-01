@@ -495,6 +495,48 @@ describe('Transactions: Export to Excel', () => {
     expect(rows[1]).toEqual(['2026-11-05', 'Expense', 'Space 1', 'Uncategorized', 'second', -20, 'USD', 'User B']);
     expect(rows.filter((r) => r[0] && String(r[0]).startsWith('2026')).length).toBe(1);
   });
+  it('income rows read "Income" in the category column, like the list, whatever category is stored', async () => {
+    chooseMode('trusted');
+    const { engine } = fakeEngine({
+      s1: [
+        metaEv({ id: 's1', name: 'Space 1', currencies: ['USD'], baseCurrency: 'USD', periodStartDay: 1, members }),
+        put('category', 'c1', { name: 'Food', icon: 'F', color: '#fff' }),
+        put('tx', 'old-inc', { kind: 'income', date: '2026-11-04', amount: 5000, currency: 'USD', enteredBy: 'u1', categoryId: 'c1' }),
+        put('tx', 'new-inc', { kind: 'income', date: '2026-11-06', amount: 7000, currency: 'USD', enteredBy: 'u1' }),
+      ],
+    });
+    const out = grab();
+    view(engine);
+    fireEvent.click(screen.getByRole('button', { name: 'Export to Excel' }));
+    const rows = (await readWorkbook(out.blobs[0])).sheets[0].rows;
+    expect(rows.slice(1, 3).map((r) => [r[1], r[3]])).toEqual([['Income', 'Income'], ['Income', 'Income']]);
+  });
+  it('a transfer whose other leg is hidden by the space filter exports only the visible leg', async () => {
+    chooseMode('trusted');
+    const { engine } = fakeEngine({
+      s1: [
+        metaEv({ id: 's1', name: 'Space 1', currencies: ['USD'], baseCurrency: 'USD', periodStartDay: 1, members }),
+        put('transfer', 'o1', { transferId: 'T', direction: 'out', counterpartSpaceId: 's2', date: '2026-11-04', amount: 500, currency: 'USD', enteredBy: 'u1' }),
+      ],
+      s2: [
+        metaEv({ id: 's2', name: 'Space 2', currencies: ['USD'], baseCurrency: 'USD', periodStartDay: 1, members }),
+        put('transfer', 'i1', { transferId: 'T', direction: 'in', counterpartSpaceId: 's1', date: '2026-11-04', amount: 500, currency: 'USD', enteredBy: 'u1' }),
+      ],
+    });
+    const out = grab();
+    view(engine, session(['s1', 's2']));
+    fireEvent.change(screen.getByLabelText('Space'), { target: { value: 's1' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Export to Excel' }));
+    const rows = (await readWorkbook(out.blobs[0])).sheets[0].rows;
+    const data = rows.slice(1).filter((r) => r[0] && String(r[0]).startsWith('2026'));
+    expect(data).toEqual([['2026-11-04', 'Transfer out', 'Space 1', null, null, -5, 'USD', 'User A']]);
+  });
+  it('the export button is disabled when the list is empty', () => {
+    const { engine } = setup();
+    view(engine);
+    fireEvent.input(screen.getByRole('searchbox'), { target: { value: 'nothing matches this' } });
+    expect((screen.getByRole('button', { name: 'Export to Excel' }) as HTMLButtonElement).disabled).toBe(true);
+  });
   it('ephemeral mode asks first and writes the file only after confirming', async () => {
     chooseMode('ephemeral');
     const { engine } = setup();

@@ -216,7 +216,8 @@ export function Transactions(p: ScreenCtx) {
   const exportList = () => {
     setXlConfirm(false);
     try {
-      const catName = (r: Row) => (r.kind === 'expense' ? (catOf(r)?.name ?? t('tx.uncategorized')) : r.kind === 'income' ? (catOf(r)?.name ?? '') : '');
+      // same texts as the list's category column (catLabel), except '' for transfers and exchanges
+      const catName = (r: Row) => (r.kind === 'transfer' || r.kind === 'exchange' ? '' : catLabel(r));
       downloadBlob(exportRows(rows, { space: (r) => nameOf(r.spaceId), category: catName, member: (r) => memberName(r.enteredBy) }), rowsFileName(from, to));
       setXlErr(false);
     } catch {
@@ -556,7 +557,7 @@ export function Transactions(p: ScreenCtx) {
         <header class="k-card-head txp-list-head">
           <h2 class="k-card-title">{t('tx.subtitle', { n: rows.length })}</h2>
           <div class="k-card-action">
-            <Button variant="outline" class="txp-export" onClick={() => (app.settings.mode === 'trusted' ? exportList() : setXlConfirm(true))}>
+            <Button variant="outline" class="txp-export" disabled={rows.length === 0} onClick={() => (app.settings.mode === 'trusted' ? exportList() : setXlConfirm(true))}>
               <Icon name="download" size={18} />
               <span>{t('tx.export')}</span>
             </Button>

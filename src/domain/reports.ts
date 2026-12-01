@@ -82,18 +82,30 @@ export function parseOffset(v: unknown): number {
 }
 
 /**
+ * The earliest offset (<= 0) whose range still starts on or after 2000-01-01, computed directly (no stepping).
+ * Months and pay periods: the month count back to 2000-01, then one step later if that period starts in 1999
+ * (pay periods starting after the 1st begin in the month before their key).
+ */
+export function minOffset(kind: Exclude<RangeKind, 'custom'>, today: string, startDay = 1): number {
+  let o: number;
+  if (kind === 'year') o = 2000 - Number(today.slice(0, 4));
+  else if (kind === 'week') o = -Math.floor((dayNum(mondayOf(today)) - dayNum(MIN_FROM)) / 7);
+  else {
+    const sd = kind === 'period' ? startDay : 1;
+    const [y, m] = periodOf(today, sd).key.split('-').map(Number);
+    o = -((y - 2000) * 12 + (m - 1));
+    if (shifted(kind, today, startDay, o).from < MIN_FROM) o += 1;
+  }
+  return Math.min(0, o);
+}
+
+/**
  * The preset range moved `offset` steps (week / month / pay period / year) into the past. A positive offset counts as 0;
- * one that would reach before the year 2000 is clamped to the earliest range. Returns the offset actually used.
+ * one that would reach before the year 2000 is clamped to the earliest range (`minOffset`). Returns the offset actually used.
  */
 export function shiftedRange(kind: Exclude<RangeKind, 'custom'>, today: string, startDay = 1, offset = 0): { range: DateRange; offset: number } {
-  let o = Math.min(0, Math.trunc(offset) || 0);
-  o = Math.max(o, -100_000);
-  let range = shifted(kind, today, startDay, o);
-  while (o < 0 && range.from < MIN_FROM) {
-    o += 1;
-    range = shifted(kind, today, startDay, o);
-  }
-  return { range, offset: o };
+  const o = Math.max(Math.min(0, Math.trunc(offset) || 0), minOffset(kind, today, startDay));
+  return { range: shifted(kind, today, startDay, o), offset: o };
 }
 
 /**

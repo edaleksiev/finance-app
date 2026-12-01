@@ -14,6 +14,9 @@ import { Button } from '../kit/Button';
 import { Card } from '../kit/Card';
 import { Table } from '../kit/Table';
 
+
+/** Ends before it starts: never runs (a recurring item kept from a deleted loan whose periods were all unsettled). */
+const inert = (r: { fromPeriod: string; toPeriod?: string }) => r.toPeriod !== undefined && r.toPeriod < r.fromPeriod;
 export function Recurring(p: ScreenCtx & { spaceId: ID }) {
   const ctx = useCtx(p);
   const state = ctx?.engine.state(p.spaceId);
@@ -53,7 +56,9 @@ export function Recurring(p: ScreenCtx & { spaceId: ID }) {
   };
   const startEdit = (r: Rec) => {
     setEditing(r.id); setName(r.name); setKind(r.kind); setAmount(plainAmount(r.amount, numberFormat.decimal)); setCurrency(r.currency);
-    setCategoryId(r.categoryId ?? ''); setDay(String(r.dayOfMonth)); setFrom(r.fromPeriod); setTo(r.toPeriod ?? ''); setDebtId(r.debtId ?? ''); setTried(false);
+    setCategoryId(r.categoryId ?? ''); setDay(String(r.dayOfMonth)); setFrom(r.fromPeriod);
+    // an inert item (it ends before it starts, e.g. kept from a deleted loan) opens with a valid one-period range
+    setTo(r.toPeriod === undefined ? '' : inert(r) ? r.fromPeriod : r.toPeriod); setDebtId(r.debtId ?? ''); setTried(false);
   };
 
   const save = async () => {
@@ -79,7 +84,7 @@ export function Recurring(p: ScreenCtx & { spaceId: ID }) {
   };
 
   const all = Object.values(state.recurring).sort((a, b) => a.name.localeCompare(b.name));
-  const isEnded = (r: Rec) => r.toPeriod !== undefined && r.toPeriod < nowKey;
+  const isEnded = (r: Rec) => r.toPeriod !== undefined && (r.toPeriod < nowKey || inert(r));
   const catOf = (r: Rec) => (r.categoryId ? state.category[r.categoryId] : undefined);
   const table = (list: Rec[]) => (
     <Table
@@ -111,7 +116,7 @@ export function Recurring(p: ScreenCtx & { spaceId: ID }) {
           kind: <Badge tone={r.kind === 'income' ? 'green' : 'coral'}>{r.kind === 'income' ? t('rec.income') : t('rec.expense')}</Badge>,
           amount: <span class={`mg-amt${r.kind === 'income' ? ' in' : ''}`}>{fmt(r.kind === 'expense' ? -r.amount : r.amount, r.currency)}</span>,
           day: r.dayOfMonth,
-          period: `${r.fromPeriod} – ${r.toPeriod ?? t('rec.open')}`,
+          period: inert(r) ? t('rec.ended') : `${r.fromPeriod} – ${r.toPeriod ?? t('rec.open')}`,
           act:
             confirmId === r.id ? (
               <span role="group" class="mg-confirm">

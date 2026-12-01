@@ -270,6 +270,27 @@ describe('Recurring', () => {
     await waitFor(() => expect(calls[2].e).toMatchObject({ op: 'del', type: 'recurring', key: id }));
   });
 
+  it('an inert item (ends before it starts) is listed under Ended as "Ended" and opens for editing with a valid range', async () => {
+    const { engine, calls } = fakeEngine({
+      s1: [
+        ...base(),
+        put('recurring', 'ri', { name: 'Old loan', kind: 'expense', amount: 100, currency: 'USD', dayOfMonth: 20, fromPeriod: '2027-01', toPeriod: '2026-12' }),
+      ],
+    });
+    render(<Recurring spaceId="s1" engine={engine} session={session(['s1'])} />);
+    const row = screen.getByTestId('rec-ri');
+    expect(row.closest('.k-card')?.querySelector('h3, .k-card-title')?.textContent).toContain('Ended');
+    expect(row.textContent).toContain('Ended');
+    expect(row.textContent).not.toContain('2027-01 – 2026-12');
+    fireEvent.click(within(row).getByRole('button', { name: 'Edit' }));
+    expect((screen.getByLabelText('From period (YYYY-MM)') as HTMLInputElement).value).toBe('2027-01');
+    expect((screen.getByLabelText('To period (YYYY-MM, optional)') as HTMLInputElement).value).toBe('2027-01');
+    type('Amount', '2');
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(calls).toHaveLength(1));
+    expect(calls[0].e).toMatchObject({ key: 'ri', data: { fromPeriod: '2027-01', toPeriod: '2027-01', amount: 200 } });
+  });
+
   it('an income item offers no category and is saved without one', async () => {
     const { engine, calls } = fakeEngine({ s1: base() });
     render(<Recurring spaceId="s1" engine={engine} session={session(['s1'])} />);
@@ -404,6 +425,28 @@ describe('Recurring', () => {
       await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
       expect(calls.map((x) => x.e.key)).toEqual(['a', 'b', 'c']);
       expect(new Set(calls.map((x) => x.e.key)).size).toBe(3);
+    });
+
+    it('links only checked rows that are visible: a filter that hides a checked row clears its check', async () => {
+      const { engine, calls } = linkSeed();
+      render(<Debts spaceId="s1" engine={engine} session={session(['s1'])} debtId="d1" />);
+      fireEvent.click(screen.getByRole('button', { name: 'Link existing payments' }));
+      const dlg = screen.getByRole('dialog');
+      fireEvent.click(within(dlg).getByRole('checkbox', { name: /Bank transfer/ }));
+      fireEvent.click(within(dlg).getByRole('checkbox', { name: /Groceries/ }));
+      expect(within(dlg).getByRole('button', { name: 'Link 2 payments' })).toBeTruthy();
+      fireEvent.input(within(dlg).getByLabelText('Search note or category'), { target: { value: 'groc' } });
+      expect(within(dlg).getByRole('button', { name: 'Link 1 payment' })).toBeTruthy();
+      fireEvent.input(within(dlg).getByLabelText('Search note or category'), { target: { value: '' } });
+      expect((within(dlg).getByRole('checkbox', { name: /Bank transfer/ }) as HTMLInputElement).checked).toBe(false);
+      fireEvent.input(within(dlg).getByLabelText('From date'), { target: { value: '2026-11-03' } });
+      expect(within(dlg).getByRole('button', { name: 'Link 0 payments' })).toBeTruthy();
+      fireEvent.input(within(dlg).getByLabelText('From date'), { target: { value: '' } });
+      fireEvent.click(within(dlg).getByRole('checkbox', { name: /Groceries/ }));
+      fireEvent.input(within(dlg).getByLabelText('To date'), { target: { value: '2026-11-02' } });
+      fireEvent.click(within(dlg).getByRole('button', { name: 'Link 1 payment' }));
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+      expect(calls.map((x) => x.e.key)).toEqual(['b']);
     });
 
     it('warns (without blocking) when more are checked than installments are left', () => {
@@ -594,13 +637,13 @@ describe('loan edit and delete', () => {
     expect(Object.values(st.tx).filter((x) => x.debtId)).toEqual([expect.objectContaining({ id: 'o1', debtId: 'd2' })]);
     expect(Object.keys(st.tx)).toHaveLength(4);
     expect(st.recurring.r1).not.toHaveProperty('debtId');
-    expect(st.recurring.r1.toPeriod).toBe('2026-10');
+    expect(st.recurring.r1.toPeriod).toBe('2026-09');
     expect(st.tx.p1).toMatchObject({ recurringId: 'r1', recurringPeriod: '2026-09' });
   });
 
   it('edit explains where the fixed payment is edited when the loan has one', () => {
     show(edSeed());
-    expect(within(openEdit()).getByText('The amount and day of the linked fixed payment are changed on the Recurring payments screen.')).toBeTruthy();
+    expect(within(openEdit()).getByText("The linked fixed payment's amount, day and start and end months are edited on the Recurring payments screen.")).toBeTruthy();
     cleanup();
     show(fakeEngine({ s1: [...base(), put('debt', 'd1', loan)] }));
     expect(within(openEdit()).queryByText(/linked fixed payment/)).toBeNull();

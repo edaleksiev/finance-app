@@ -1075,13 +1075,15 @@
 .rep-nav { margin-top: 6px; }
 .rep-nav .k-icon-btn:disabled { opacity: 0.4; cursor: default; }
 @media (max-width: 1099.98px) { .rep-nav .k-icon-btn { width: 44px; height: 44px; min-height: 44px; } }
-@media (max-width: 699.98px) { .rep-nav { width: 100%; justify-content: space-between; } .rep-nav .txp-nav-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; } }
+@media (max-width: 699.98px) { .rep-head > .dash-head-text { width: 100%; min-width: 0; } .rep-nav { display: flex; width: 100%; justify-content: space-between; } .rep-nav .txp-nav-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; } }
 
 /* Link existing payments (loan detail) */
 .dlp { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
 .dlp-intro { margin: 0; color: var(--muted); font-size: var(--fs-14); }
 .dlp-filters { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px 12px; }
 .dlp-filters .dlp-search { grid-column: 1 / -1; }
+/* full width: beats the 480px cap of .mg inputs (same :not chain, one class more) */
+.mg .dlp-search input:not([type='checkbox']):not([type='radio']):not([type='color']):not([type='file']) { max-width: none; }
 .dlp-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; max-height: 40vh; overflow-y: auto; }
 .dlp-row { display: flex; align-items: center; gap: 12px; min-height: 44px; padding: 8px 12px; border: 1px solid var(--line); border-radius: 12px; cursor: pointer; background: var(--card); }
 .dlp-row.match { border-color: color-mix(in srgb, var(--gold) 55%, var(--line)); }

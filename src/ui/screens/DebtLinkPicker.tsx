@@ -41,19 +41,32 @@ export function DebtLinkPicker(p: { open: boolean; onClose: () => void; engine: 
   if (!p.open) return null;
   const fmt = (v: number) => formatAmount(v, debt.currency, p.numberFormat);
   const catName = (id?: ID) => (id ? state.category[id]?.name ?? '' : '');
-  const needle = q.trim().toLowerCase();
-  // a date that is not a usable date yet (incomplete or outside 2000-2100) stays a draft and filters nothing
-  const fromOk = isDate(from) ? from : '';
-  const toOk = isDate(to) ? to : '';
   const all = linkableTx(state, debt);
-  const rows = all.filter(
-    (x) =>
-      (!fromOk || x.date >= fromOk) && (!toOk || x.date <= toOk) &&
-      (!needle || (x.note ?? '').toLowerCase().includes(needle) || catName(x.categoryId).toLowerCase().includes(needle)),
-  );
+  /** Rows the filters list (at most CAP are shown). A date that is not usable yet (incomplete or outside 2000-2100) stays a draft and filters nothing. */
+  const filtered = (qv: string, fv: string, tv: string) => {
+    const needle = qv.trim().toLowerCase();
+    const f = isDate(fv) ? fv : '';
+    const tt = isDate(tv) ? tv : '';
+    return all.filter(
+      (x) =>
+        (!f || x.date >= f) && (!tt || x.date <= tt) &&
+        (!needle || (x.note ?? '').toLowerCase().includes(needle) || catName(x.categoryId).toLowerCase().includes(needle)),
+    );
+  };
+  const rows = filtered(q, from, to);
   const shown = rows.slice(0, CAP);
-  const ids = new Set(all.map((x) => x.id));
-  const checked = [...picked].filter((id) => ids.has(id)); // already-linked rows leave the list and the selection
+  const visible = new Set(shown.map((x) => x.id));
+  // only checked rows that are on screen count (already-linked rows leave the list and the selection)
+  const checked = [...picked].filter((id) => visible.has(id));
+  /** Applies a filter change and clears the checks of rows it hides, as the Transactions selection does. */
+  const refilter = (qv: string, fv: string, tv: string) => {
+    setQ(qv); setFrom(fv); setTo(tv);
+    const keep = new Set(filtered(qv, fv, tv).slice(0, CAP).map((x) => x.id));
+    setPicked((s) => {
+      const n = new Set([...s].filter((id) => keep.has(id)));
+      return n.size === s.size ? s : n;
+    });
+  };
   const left = debtProgress(state, debt.id, todayISO()).remainingCount;
 
   const toggle = (id: ID) => {
@@ -98,19 +111,19 @@ export function DebtLinkPicker(p: { open: boolean; onClose: () => void; engine: 
           <div class="field dlp-search">
             <label>
               <span>{t('debt.link.search')}</span>
-              <input type="search" value={q} autoComplete="off" data-autofocus onInput={(e) => setQ(e.currentTarget.value)} />
+              <input type="search" value={q} autoComplete="off" data-autofocus onInput={(e) => refilter(e.currentTarget.value, from, to)} />
             </label>
           </div>
           <div class="field">
             <label>
               <span>{t('debt.link.from')}</span>
-              <input type="date" min="2000-01-01" max="2100-12-31" value={from} onInput={(e) => setFrom(e.currentTarget.value)} />
+              <input type="date" min="2000-01-01" max="2100-12-31" value={from} onInput={(e) => refilter(q, e.currentTarget.value, to)} />
             </label>
           </div>
           <div class="field">
             <label>
               <span>{t('debt.link.to')}</span>
-              <input type="date" min="2000-01-01" max="2100-12-31" value={to} onInput={(e) => setTo(e.currentTarget.value)} />
+              <input type="date" min="2000-01-01" max="2100-12-31" value={to} onInput={(e) => refilter(q, from, e.currentTarget.value)} />
             </label>
           </div>
         </div>

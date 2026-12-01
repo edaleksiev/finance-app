@@ -5,7 +5,7 @@ import { todayISO, type Period } from '../../core/period';
 import { scopeBalances, scopeTotals, series, type ScopeTotals, type Spaces } from '../../domain/aggregate';
 import { primaryCurrency } from '../../domain/due';
 import {
-  RANGE_KINDS, bucketFor, categoryRows, checkCustom, deltaPct, memberRows, monthSlices, parseOffset, presetRange, previousRange, shiftedRange, rangeDays, yearOverYear,
+  RANGE_KINDS, bucketFor, categoryRows, checkCustom, deltaPct, memberRows, minOffset, monthSlices, parseOffset, presetRange, previousRange, shiftedRange, rangeDays, yearOverYear,
   type Bucket, type CategoryRow, type CustomError, type DateRange, type RangeKind,
 } from '../../domain/reports';
 import type { ID } from '../../domain/types';
@@ -65,6 +65,8 @@ export interface ReportModel {
   prevLabel: string;
   /** label of the range after the selected one (presets, offset < 0) */
   nextLabel: string;
+  /** the selected preset range is the earliest one (the previous would start before 2000-01-01) */
+  atFirst: boolean;
   currencies: Currency[];
   cur: Currency;
   /** the currency came from the URL (kept in links) */
@@ -142,6 +144,7 @@ export function buildReport(engine: ScreenEngine, spaceIds: ID[], q: Record<stri
     prev,
     rangeLabel: labelOf(kind === 'custom' && customError ? 'month' : kind, range),
     prevLabel: labelOf(kind === 'custom' && customError ? 'month' : kind, prev),
+    atFirst: kind !== 'custom' && offset <= minOffset(kind, today, startDay),
     nextLabel: shift && offset < 0 ? labelOf(kind as Exclude<RangeKind, 'custom'>, shiftedRange(kind as Exclude<RangeKind, 'custom'>, today, startDay, offset + 1).range) : '',
     currencies,
     cur,
@@ -372,7 +375,7 @@ export function Reports(p: ScreenCtx) {
           <h2 class="dash-title">{m.scopeName}</h2>
           {preset ? (
             <div class="txp-nav rep-nav">
-              <button type="button" class="k-icon-btn" data-testid="rep-prev" aria-label={`${t('rep.prev')}: ${m.prevLabel}`} onClick={() => goOffset(m.offset - 1)}>
+              <button type="button" class="k-icon-btn" data-testid="rep-prev" aria-label={`${t('rep.prev')}: ${m.prevLabel}`} disabled={m.atFirst} onClick={() => goOffset(m.offset - 1)}>
                 <Icon name="chevronLeft" />
               </button>
               <span class="txp-nav-label" data-testid="rep-range">

@@ -28,7 +28,7 @@ const major = (v: number): number => v / 100;
 /**
  * The sheet of exactly the given rows (in the given order): date (ISO), type, space, category, note, signed
  * amount (expenses and outgoing money negative), currency, entered by. An exchange gives two rows, one per
- * currency. Below: per-currency income / expense / net (never one total across currencies).
+ * currency. Below, a separate block from column A: per-currency income / expense / net (never one total across currencies).
  */
 export function rowsSheet<R extends ListRow>(rows: R[], names: RowNames<R>): XSheet {
   const out: XCell[][] = [(['xl.date', 'xl.type', 'xl.space', 'xl.category', 'xl.note', 'xl.amount', 'xl.currency', 'xl.enteredBy'] as const).map((k) => t(k))];
@@ -53,8 +53,10 @@ export function rowsSheet<R extends ListRow>(rows: R[], names: RowNames<R>): XSh
   const currencies = [...new Set([...Object.keys(income), ...Object.keys(expense)])].sort();
   if (currencies.length > 0) {
     out.push([]);
-    out.push([t('xl.totals'), '', '', '', t('xl.income'), t('xl.expense'), t('xl.net'), t('xl.currency')]);
-    for (const c of currencies) out.push(['', '', '', '', major(income[c] ?? 0), major(-(expense[c] ?? 0)), major((income[c] ?? 0) - (expense[c] ?? 0)), c]);
+    // its own block from column A, with its own header row (the list's columns do not fit it)
+    out.push([t('xl.totalsPerCurrency')]);
+    out.push([t('xl.currency'), t('xl.income'), t('xl.expense'), t('xl.net')]);
+    for (const c of currencies) out.push([c, major(income[c] ?? 0), major(-(expense[c] ?? 0)), major((income[c] ?? 0) - (expense[c] ?? 0))]);
   }
   return { name: t('xl.transactions'), rows: out };
 }
