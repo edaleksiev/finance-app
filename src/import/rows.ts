@@ -58,8 +58,15 @@ const textOf = (c: Cell | undefined): string => {
 const MAX_CONFIRM_ROWS = 5;
 const escapeRe = (w: string) => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 /** A header word matches at the start of a word of the cell ("Amount (EUR)", "Para birimi"), never inside one ("update"). */
+/** German compounds ("Buchungsdatum", "Zahlungsbetrag", "Buchungstext") also match when the German word ends the word. */
+const SUFFIX_WORDS: Record<Field, string[]> = { date: ['datum'], amount: ['betrag'], currency: [], category: [], note: ['ungstext', 'zweck'] };
 const WORD_RE = Object.fromEntries(
-  Object.entries(FOLDED).map(([k, ws]) => [k, new RegExp(`(?:^|[^\\p{L}\\p{N}])(?:${ws.map(escapeRe).join('|')})`, 'u')]),
+  Object.entries(FOLDED).map(([k, ws]) => {
+    const suf = SUFFIX_WORDS[k as Field];
+    const start = `(?:^|[^\\p{L}\\p{N}])(?:${ws.map(escapeRe).join('|')})`;
+    const end = suf.length ? `|(?<=\\p{L}{3})(?:${suf.map(escapeRe).join('|')})(?![\\p{L}\\p{N}])` : '';
+    return [k, new RegExp(start + end, 'u')];
+  }),
 ) as Record<Field, RegExp>;
 
 function headerCandidate(row: Cell[] | undefined): Omit<RowColumns, 'headerRow'> | null {
@@ -175,17 +182,27 @@ export function parseRowSheet(rows: Cell[][], cols: RowColumns): { items: Parsed
   return { items, skipped };
 }
 
-/** One line per distinct file category ('' = none), sorted by expense size, then name. */
-export function fileCategories(items: ParsedRow[]): { name: string; count: number; income: Minor; expense: Minor }[] {
-  const m = new Map<string, { name: string; count: number; income: Minor; expense: Minor }>();
+/**
+ * One line per distinct file category ('' = none), sorted by expense size, then name. Sums are per currency
+ * (a row without a currency counts in `baseCurrency`), never across currencies; sorting uses the largest expense.
+ */
+export interface FileCategory { name: string; count: number; byCurrency: { currency: string; count: number; income: Minor; expense: Minor }[] }
+export function fileCategories(items: ParsedRow[], baseCurrency = ''): FileCategory[] {
+  const m = new Map<string, FileCategory>();
   for (const it of items) {
-    const e = m.get(it.category) ?? { name: it.category, count: 0, income: 0, expense: 0 };
+    const e = m.get(it.category) ?? { name: it.category, count: 0, byCurrency: [] };
     e.count++;
-    if (it.amount > 0) e.income += it.amount;
-    else e.expense += it.amount;
+    const cur = it.currency ?? baseCurrency;
+    let b = e.byCurrency.find((x) => x.currency === cur);
+    if (!b) e.byCurrency.push((b = { currency: cur, count: 0, income: 0, expense: 0 }));
+    b.count++;
+    if (it.amount > 0) b.income += it.amount;
+    else b.expense += it.amount;
     m.set(it.category, e);
   }
-  return [...m.values()].sort((a, b) => Math.abs(b.expense) - Math.abs(a.expense) || (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+  for (const e of m.values()) e.byCurrency.sort((a, b) => (a.currency < b.currency ? -1 : a.currency > b.currency ? 1 : 0));
+  const big = (e: FileCategory) => Math.max(0, ...e.byCurrency.map((b) => Math.abs(b.expense)));
+  return [...m.values()].sort((a, b) => big(b) - big(a) || (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
 }
 
 const withCategory = (note: string, cat: string) => (!cat ? note : note ? `${note} (${cat})` : cat);

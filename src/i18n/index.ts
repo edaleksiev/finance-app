@@ -21,3 +21,9 @@ export function t(key: MsgKey, vars?: Record<string, string | number>): string {
   if (!vars) return s;
   return s.replace(/\{(\w+)\}/g, (m, k: string) => (Object.prototype.hasOwnProperty.call(vars, k) ? String(vars[k]) : m));
 }
+
+/** Count message: English uses the `<key>.one` text for exactly 1 when it exists (Turkish keeps one form after numbers). */
+export function tn(key: MsgKey, n: number, vars?: Record<string, string | number>): string {
+  const one = `${key}.one` as MsgKey;
+  return t(lang === 'en' && n === 1 && one in en ? one : key, { ...vars, n });
+}

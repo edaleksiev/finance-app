@@ -2,7 +2,7 @@ import { useMemo, useRef, useState } from 'preact/hooks';
 import { formatAmount, parseAmount, type Minor } from '../../core/money';
 import type { ID } from '../../domain/types';
 import { commitImport, frequentAmounts, planImport, readWorkbook, type AmountRule, type CommitResult, type ImportMapping, type Workbook } from '../../import/excel';
-import { t } from '../../i18n';
+import { t, tn } from '../../i18n';
 import { parseInt10 } from '../components/forms';
 import { go } from '../router';
 import { spaceName, useCtx, userSpaceIds, type ScreenCtx } from '../ctx';
@@ -173,7 +173,7 @@ function PeriodImport(p: ScreenCtx) {
   return (
     <>
       <div class="dash-row mg-split even">
-        <Card title={t('import.file')} subtitle={wb ? t('import.sheets', { n: wb.sheets.length }) : undefined}>
+        <Card title={t('import.file')} subtitle={wb ? tn('import.sheets', wb.sheets.length) : undefined}>
           <div class="field mg-file">
             <label>
               <span>{t('import.pickFile')}</span>
@@ -296,7 +296,7 @@ function PeriodImport(p: ScreenCtx) {
                   summary: fmt(x.summaryTotal),
                 }))}
               />
-              {ignoredTotal > 0 ? <p class="note">{t('import.ignored', { n: ignoredTotal })}</p> : null}
+              {ignoredTotal > 0 ? <p class="note">{tn('import.ignored', ignoredTotal)}</p> : null}
               <div class="mg-actions">
                 <Button disabled={busy || recordable === 0} onClick={() => void commit()}>
                   {busy ? t('common.working') : t('import.commit', { n: recordable })}

@@ -4,7 +4,7 @@ import type { ID } from '../../domain/types';
 import { columnName } from '../../export/xlsx';
 import { readWorkbook, type CommitResult, type Workbook } from '../../import/excel';
 import { commitRowImport, detectRowColumns, fileCategories, parseRowSheet, planRowImport, type CategoryChoice, type RowColumns, type SkipReason } from '../../import/rows';
-import { t } from '../../i18n';
+import { t, tn } from '../../i18n';
 import { parseInt10 } from '../components/forms';
 import { spaceName, useCtx, userSpaceIds, type ScreenCtx } from '../ctx';
 import { Button } from '../kit/Button';
@@ -53,14 +53,19 @@ export function RowImport(p: ScreenCtx) {
     return { headerRow: hr - 1, date, amount, note: idx(cols.note), currency: idx(cols.currency), category: idx(cols.category) };
   }, [sh, cols]);
   const parsed = useMemo(() => (sh && columns ? parseRowSheet(sh.rows, columns) : null), [sh, columns]);
-  const fileCats = useMemo(() => (parsed ? fileCategories(parsed.items) : []), [parsed]);
-  const fileCurrencies = useMemo(() => new Set((parsed?.items ?? []).map((i) => i.currency)), [parsed]);
 
   const meta = targetState?.meta;
   const cats = Object.values(targetState?.category ?? {}).filter((c) => !c.archived);
   const members = meta?.members ?? [];
   const baseCurrency = meta?.baseCurrency ?? '';
-  const enteredBy = member || ctx?.session.userId || '';
+  // a member who is not in the (newly chosen) target space falls back to me
+  const enteredBy = member && members.some((m) => m.userId === member) ? member : ctx?.session.userId ?? '';
+  // only rows that will actually be imported for this target (its currencies) are counted per category
+  const importable = useMemo(
+    () => (parsed?.items ?? []).filter((i) => (meta?.currencies ?? []).includes(i.currency ?? baseCurrency)),
+    [parsed, meta],
+  );
+  const fileCats = useMemo(() => fileCategories(importable, baseCurrency), [importable, baseCurrency]);
 
   const pickOf = (name: string): string => {
     const own = picks[name];
@@ -157,7 +162,6 @@ export function RowImport(p: ScreenCtx) {
       return { id: String(i), name: head ? `${columnName(i)}: ${head}` : columnName(i) };
     }),
   ];
-  const single = fileCurrencies.size <= 1;
   const totals = Object.entries(plan?.totals ?? {});
   const skippedBy = (r: SkipReason) => parsed?.skipped.filter((s) => s.reason === r).length ?? 0;
   const skippedTotal = parsed?.skipped.length ?? 0;
@@ -173,7 +177,7 @@ export function RowImport(p: ScreenCtx) {
   return (
     <>
       <div class="dash-row mg-split even">
-        <Card title={t('import.file')} subtitle={wb ? t('import.sheets', { n: wb.sheets.length }) : undefined}>
+        <Card title={t('import.file')} subtitle={wb ? tn('import.sheets', wb.sheets.length) : undefined}>
           <div class="field mg-file">
             <label>
               <span>{t('import.pickFile')}</span>
@@ -187,8 +191,8 @@ export function RowImport(p: ScreenCtx) {
           <Card title={t('import.mapping')}>
             <div class="mg-fields">
               {sel(t('import.sheet'), sh.name, wb.sheets.map((s) => ({ id: s.name, name: s.name })), (v) => useSheet(wb, v))}
-              {sel(t('import.target'), tgt, names, (v) => { setTarget(v); setPicks({}); setNewNames({}); resetOutput(); })}
-              {sel(t('import.member'), member, [{ id: '', name: t('import.me') }, ...members.map((m) => ({ id: m.userId, name: m.displayName }))], (v) => { setMember(v); resetOutput(); })}
+              {sel(t('import.target'), tgt, names, (v) => { setTarget(v); setMember(''); setPicks({}); setNewNames({}); resetOutput(); })}
+              {sel(t('import.member'), enteredBy === ctx.session.userId ? '' : enteredBy, [{ id: '', name: t('import.me') }, ...members.map((m) => ({ id: m.userId, name: m.displayName }))], (v) => { setMember(v); resetOutput(); })}
               <div class="field">
                 <label>
                   <span>{t('import.headerRow')}</span>
@@ -218,11 +222,11 @@ export function RowImport(p: ScreenCtx) {
                 <li key={c.name} class="mg-map-row">
                   <div class="mg-map-name">
                     <strong>{label}</strong>
-                    <span class="mg-map-meta">
-                      {single
-                        ? t('import.row.catMeta', { n: c.count, income: money(c.income, [...fileCurrencies][0] ?? baseCurrency), expense: money(c.expense, [...fileCurrencies][0] ?? baseCurrency) })
-                        : t('import.row.catCount', { n: c.count })}
-                    </span>
+                    {c.byCurrency.map((b) => (
+                      <span key={b.currency} class="mg-map-meta">
+                        {tn('import.row.catMeta', b.count, { income: money(b.income, b.currency), expense: money(b.expense, b.currency) })}
+                      </span>
+                    ))}
                   </div>
                   <div class="field">
                     <select aria-label={t('import.row.choiceFor', { name: label })} value={v} onChange={(e) => { setPicks({ ...picks, [c.name]: e.currentTarget.value }); resetOutput(); }}>
@@ -282,11 +286,11 @@ export function RowImport(p: ScreenCtx) {
           ) : null}
           {skippedTotal > 0 ? (
             <p class="note">
-              {t('import.row.skipped', { n: skippedTotal })}{' '}
+              {tn('import.row.skipped', skippedTotal)}{' '}
               {REASONS.filter((r) => skippedBy(r) > 0).map((r) => t(SKIP_KEY[r], { n: skippedBy(r) })).join('; ')}
             </p>
           ) : null}
-          {curSkipped.length > 0 ? <p class="note" role="status">{t('import.row.currencySkipped', { n: curSkipped.length, cur: curSkippedCodes })}</p> : null}
+          {curSkipped.length > 0 ? <p class="note" role="status">{tn('import.row.currencySkipped', curSkipped.length, { cur: curSkippedCodes })}</p> : null}
           <div class="mg-actions">
             <Button disabled={busy || recordable === 0 || !ids.includes(tgt)} onClick={() => void commit()}>
               {busy ? t('common.working') : t('import.commit', { n: recordable })}

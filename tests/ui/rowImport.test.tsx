@@ -67,9 +67,40 @@ describe('Row import', () => {
     const rows = screen.getAllByRole('row').map((r) => within(r).queryAllByRole('cell').map((c) => c.textContent));
     expect(rows).toContainEqual(['2026-03', 'USD', '3', '0,00 USD', '-33,50 USD', '-33,50 USD']);
     expect(rows).toContainEqual(['2026-04', 'USD', '1', '100,00 USD', '0,00 USD', '100,00 USD']);
-    expect(screen.getByText(/1 rows skipped\. 1 without a valid date/)).toBeTruthy();
-    expect(screen.getByText(/1 rows skipped because their currency \(JPY\)/)).toBeTruthy();
+    expect(screen.getByText(/1 row skipped\. 1 without a valid date/)).toBeTruthy();
+    expect(screen.getByText(/1 row skipped because its currency \(JPY\)/)).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Import 4 records' })).toBeTruthy();
+    // counts and totals of a category cover only the rows that will import (the JPY row is excluded)
+    const food = screen.getByText('Food', { selector: 'strong' }).parentElement as HTMLElement;
+    expect(food.textContent).toBe('Food1 row: income 0,00 USD, expenses -10,50 USD');
+  });
+
+  it('shows one line per currency in a mapping row, never summed', async () => {
+    const eng = fakeEngine({ s1: [metaEv({ id: 's1', name: 'Space 1', currencies: ['USD', 'EUR'], baseCurrency: 'USD', periodStartDay: 1, members })] });
+    const data = [HEAD, [s('2026-03-02'), s('A'), num(-10), s('USD'), s('Food')], [s('2026-03-03'), s('B'), num(-5), s('EUR'), s('Food')], [s('2026-03-04'), s('C'), num(-1), s('EUR'), s('Food')]];
+    await open(await book([{ sheet: 'Data', data }]), eng);
+    const food = screen.getByText('Food', { selector: 'strong' }).parentElement as HTMLElement;
+    expect(Array.from(food.querySelectorAll('.mg-map-meta')).map((e) => e.textContent)).toEqual(['2 rows: income 0,00 €, expenses -6,00 €', '1 row: income 0,00 USD, expenses -10,00 USD']);
+  });
+
+  it('a chosen member who is not in the newly chosen space falls back to me', async () => {
+    const m2 = [...members, { userId: 'u2', displayName: 'User B' }];
+    const eng = fakeEngine({
+      s1: [metaEv({ id: 's1', name: 'Space 1', currencies: ['USD'], baseCurrency: 'USD', periodStartDay: 1, members: m2 })],
+      s2: [metaEv({ id: 's2', name: 'Space 2', currencies: ['USD'], baseCurrency: 'USD', periodStartDay: 1, members })],
+    });
+    render(<Import engine={eng.engine} session={session(['s1', 's2'])} />);
+    fireEvent.click(screen.getByRole('radio', { name: 'Transaction list (one row per transaction)' }));
+    fireEvent.change(screen.getByLabelText('Workbook (.xlsx)'), { target: { files: [await book([{ sheet: 'Data', data: [HEAD, DATA[0]] }])] } });
+    await screen.findByText('Preview');
+    fireEvent.change(screen.getByLabelText('Entered by'), { target: { value: 'u2' } });
+    fireEvent.change(screen.getByLabelText('Target space'), { target: { value: 's2' } });
+    expect(value('Entered by')).toBe('');
+    fireEvent.click(screen.getByRole('button', { name: 'Import 1 records' }));
+    await screen.findByText(/Done: 1 recorded/);
+    const tx = eng.calls.find((x) => x.e.type === 'tx')!;
+    expect(tx.spaceId).toBe('s2');
+    expect(tx.e.data).toMatchObject({ enteredBy: 'u1' });
   });
 
   it('changing a choice updates the preview', async () => {

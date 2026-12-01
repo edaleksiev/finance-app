@@ -1,5 +1,6 @@
 // Date cells must not depend on the device's time zone; also run with TZ=America/New_York and TZ=Europe/Istanbul.
-process.env.TZ ??= 'Europe/Istanbul';
+// forced (not `??=`): a CI with TZ=UTC must still exercise the shift
+process.env.TZ = 'Europe/Istanbul';
 import { describe, expect, it } from 'vitest';
 import type { Cell } from '../../src/import/excel';
 import { deterministicId } from '../../src/import/excel';
@@ -35,6 +36,15 @@ const opts = (choices: Record<string, CategoryChoice> = {}) => ({ spaceId: SP, c
 const row = (date: string, amount: number, note = 'Corner shop', category = 'Food', currency: string | null = 'EUR', r = 0): ParsedRow => ({ row: r, date, amount, currency, note, category });
 
 describe('detectRowColumns', () => {
+  it('German compound headers match as a word suffix (invented generic bank layout)', () => {
+    const rows: Cell[][] = [['Buchungstag', 'Wertstellung', 'Buchungstext', 'Betrag', 'Währung'], ['2024-01-19', '2024-01-20', 'Bakery', -4.2, 'EUR']];
+    expect(detectRowColumns(rows)).toEqual({ headerRow: 0, date: 0, amount: 3, note: 2, currency: 4, category: null });
+    const rows2: Cell[][] = [['Buchungsdatum', 'Zahlungsbetrag', 'Verwendungszweck'], ['2024-01-19', -4.2, 'Bakery']];
+    expect(detectRowColumns(rows2)).toEqual({ headerRow: 0, date: 0, amount: 1, note: 2, currency: null, category: null });
+    // English words keep the word-start rule
+    expect(detectRowColumns([['Update', 'Context'], ['2024-01-19', -4.2]])).toBeNull();
+  });
+
   it('finds the English header below a title', () => {
     expect(detectRowColumns(EN)).toEqual({ headerRow: 2, date: 0, amount: 2, note: 1, currency: 3, category: 4 });
   });
@@ -115,13 +125,20 @@ describe('parseRowSheet', () => {
 });
 
 describe('fileCategories', () => {
-  it('counts and per-sign totals, sorted by expense size then name', () => {
+  it('counts and per-sign, per-currency totals, sorted by expense size then name', () => {
     const items = [row('2024-01-01', -100, 'a', 'B'), row('2024-01-02', -500, 'b', 'A'), row('2024-01-03', 300, 'c', 'B'), row('2024-01-04', 50, 'd', ''), row('2024-01-05', -100, 'e', 'C')];
-    expect(fileCategories(items)).toEqual([
-      { name: 'A', count: 1, income: 0, expense: -500 },
-      { name: 'B', count: 2, income: 300, expense: -100 },
-      { name: 'C', count: 1, income: 0, expense: -100 },
-      { name: '', count: 1, income: 50, expense: 0 },
+    expect(fileCategories(items, 'EUR')).toEqual([
+      { name: 'A', count: 1, byCurrency: [{ currency: 'EUR', count: 1, income: 0, expense: -500 }] },
+      { name: 'B', count: 2, byCurrency: [{ currency: 'EUR', count: 2, income: 300, expense: -100 }] },
+      { name: 'C', count: 1, byCurrency: [{ currency: 'EUR', count: 1, income: 0, expense: -100 }] },
+      { name: '', count: 1, byCurrency: [{ currency: 'EUR', count: 1, income: 50, expense: 0 }] },
+    ]);
+  });
+  it('never sums across currencies', () => {
+    const items = [{ ...row('2024-01-01', -100, 'a', 'A'), currency: 'USD' }, { ...row('2024-01-02', -200, 'b', 'A'), currency: 'EUR' }, row('2024-01-03', 70, 'c', 'A')];
+    expect(fileCategories(items, 'EUR')[0].byCurrency).toEqual([
+      { currency: 'EUR', count: 2, income: 70, expense: -200 },
+      { currency: 'USD', count: 1, income: 0, expense: -100 },
     ]);
   });
 });

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 import { formatAmount, type Currency, type Minor, type NumberFormat } from '../../core/money';
 import { carryOver } from '../../domain/outlook';
 import type { Category, ID, SpaceState } from '../../domain/types';
-import { t } from '../../i18n';
+import { t, tn } from '../../i18n';
 import { useRangeState } from '../components/PeriodControl';
 import { personName, spaceName, useCtx, userSpaceIds, type ScreenCtx } from '../ctx';
 import { deleteRows } from '../deleteRows';
@@ -248,6 +248,10 @@ export function Transactions(p: ScreenCtx) {
   const bulkCats = bulkSpace ? catsOf(bulkSpace) : [];
   // a chosen category counts only while it belongs to the space of the selected expenses
   const catId = bulkCats.some((c) => c.id === bulkCat) ? bulkCat : '';
+  // a raw choice that no longer fits the selection is dropped, so it cannot silently return later
+  useEffect(() => {
+    if (bulkCat && catId === '') setBulkCat('');
+  }, [bulkCat, catId]);
   const catBlocked = expenseSpaces.size > 1 || (picked.size > 0 && pickedExpenses.length === 0);
   const allPicked = rows.length > 0 && rows.every((r) => picked.has(r.key));
   const toggleAll = () => setPicked(allPicked ? new Map() : new Map(rows.map((r) => [r.key, r] as const)));
@@ -286,14 +290,32 @@ export function Transactions(p: ScreenCtx) {
     setDelOpen(false);
     setDelErr(false);
   };
+  // the other leg of a picked transfer is deleted with it, even when a filter hides it (listed once per transfer)
+  const hiddenLegs = (list: Row[]) => {
+    const out: { i: number; spaceId: ID; leg: { date: string; currency: Currency; direction: 'in' | 'out'; amount: Minor } }[] = [];
+    const seen = new Set<string>();
+    const keys = new Set(list.map((r) => r.key));
+    list.forEach((r, i) => {
+      if (r.kind !== 'transfer' || !r.counterpartSpaceId || !r.transferId) return;
+      const other = Object.values(stateOf(r.counterpartSpaceId).transfer).find((l) => l.transferId === r.transferId);
+      const k = other ? `${r.counterpartSpaceId}:${other.id}` : '';
+      if (!other || keys.has(k) || seen.has(k)) return;
+      seen.add(k);
+      out.push({ i, spaceId: r.counterpartSpaceId, leg: other });
+    });
+    return out;
+  };
   const runDelete = async () => {
     if (delBusy.current || picked.size === 0) return;
     delBusy.current = true;
     setDelErr(false);
     const list = [...picked.values()];
-    setDelProgress({ done: 0, total: list.length });
+    const hidden = hiddenLegs(list);
+    // progress counts the hidden legs too: a row's leg is done together with the row
+    const shown = (done: number) => done + hidden.filter((h) => h.i < done).length;
+    setDelProgress({ done: 0, total: list.length + hidden.length });
     try {
-      const res = await deleteRows(engine, list, (done, total) => setDelProgress({ done, total }));
+      const res = await deleteRows(engine, list, (done) => setDelProgress({ done: shown(done), total: list.length + hidden.length }));
       const left = res.failedAt === null ? [] : list.slice(res.failedAt);
       setPicked(new Map(left.map((r) => [r.key, r] as const)));
       if (res.failedAt === null) setDelOpen(false);
@@ -318,19 +340,12 @@ export function Transactions(p: ScreenCtx) {
         if (r.toCurrency && r.toAmount !== undefined) addTo(totals, r.toCurrency, r.toAmount);
       } else addTo(totals, r.currency, negative(r) ? -r.amount : r.amount);
     }
-    // the other leg of a picked transfer is deleted with it, even when a filter hides it
-    const seen = new Set<string>();
-    for (const r of pickedRows) {
-      if (r.kind !== 'transfer' || !r.counterpartSpaceId || !r.transferId) continue;
-      const other = Object.values(stateOf(r.counterpartSpaceId).transfer).find((l) => l.transferId === r.transferId);
-      const k = other ? `${r.counterpartSpaceId}:${other.id}` : '';
-      if (!other || picked.has(k) || seen.has(k)) continue;
-      seen.add(k);
-      linked.set(r.counterpartSpaceId, (linked.get(r.counterpartSpaceId) ?? 0) + 1);
-      perSpace.set(r.counterpartSpaceId, (perSpace.get(r.counterpartSpaceId) ?? 0) + 1);
-      if (!lo || other.date < lo) lo = other.date;
-      if (!hi || other.date > hi) hi = other.date;
-      addTo(totals, other.currency, other.direction === 'out' ? -other.amount : other.amount);
+    for (const h of hiddenLegs(pickedRows)) {
+      linked.set(h.spaceId, (linked.get(h.spaceId) ?? 0) + 1);
+      perSpace.set(h.spaceId, (perSpace.get(h.spaceId) ?? 0) + 1);
+      if (!lo || h.leg.date < lo) lo = h.leg.date;
+      if (!hi || h.leg.date > hi) hi = h.leg.date;
+      addTo(totals, h.leg.currency, h.leg.direction === 'out' ? -h.leg.amount : h.leg.amount);
     }
     const cur = Object.entries(totals).sort(([a], [b]) => (a === baseCur ? -1 : b === baseCur ? 1 : a.localeCompare(b)));
     return { perSpace: [...perSpace], cur, lo, hi, linked: [...linked] };
@@ -634,7 +649,7 @@ export function Transactions(p: ScreenCtx) {
         onClose={closeDel}
         busy={delProgress}
         failed={delErr}
-        n={picked.size}
+        selected={picked.size}
         summary={delOpen ? delSummary() : { perSpace: [], cur: [], lo: '', hi: '', linked: [] }}
         nameOf={nameOf}
         fmt={fmt}
@@ -667,7 +682,8 @@ function BulkDeleteDialog(p: {
   onClose: () => void;
   busy: { done: number; total: number } | null;
   failed: boolean;
-  n: number;
+  /** rows selected (the dialog's headline and button also count the hidden linked legs) */
+  selected: number;
   summary: { perSpace: [ID, number][]; cur: [string, Minor][]; lo: string; hi: string; linked: [ID, number][] };
   nameOf: (id: ID) => string;
   fmt: (v: Minor, c: Currency) => string;
@@ -676,11 +692,12 @@ function BulkDeleteDialog(p: {
   const bp = useBreakpoint();
   const Box = bp === 'phone' ? Sheet : Modal;
   const { perSpace, cur, lo, hi, linked } = p.summary;
+  const n = p.selected + linked.reduce((a, [, k]) => a + k, 0);
   const day = (d: string) => (d ? fmtDate(d, { day: 'numeric', month: 'short', year: 'numeric' }) : '');
   return (
     <Box open={p.open} title={t('tx.bulkDelTitle')} onClose={p.onClose} dismissible={!p.busy} class="txp-deldlg">
       <div class="txp-del">
-        <p class="txp-del-n">{t('tx.bulkDelCount', { n: p.n })}</p>
+        <p class="txp-del-n">{tn('tx.bulkDelCount', n)}</p>
         <ul class="txp-del-list">
           {perSpace.map(([id, n]) => (
             <li key={id}>{t('tx.bulkDelSpace', { space: p.nameOf(id), n })}</li>
@@ -713,7 +730,7 @@ function BulkDeleteDialog(p: {
         ) : null}
         {p.failed && !p.busy ? (
           <p class="error" role="alert">
-            {t('tx.bulkDelFailed', { n: p.n })}
+            {t('tx.bulkDelFailed', { n: p.selected })}
           </p>
         ) : null}
         <div class="txf-actions">
@@ -721,8 +738,8 @@ function BulkDeleteDialog(p: {
           <Button variant="outline" disabled={!!p.busy} onClick={p.onClose}>
             {t('tx.cancel')}
           </Button>
-          <Button class="danger" disabled={!!p.busy || p.n === 0} onClick={p.onConfirm}>
-            {p.failed ? t('tx.bulkDelRetry') : t('tx.bulkDelConfirm', { n: p.n })}
+          <Button class="danger" disabled={!!p.busy || p.selected === 0} onClick={p.onConfirm}>
+            {p.failed ? t('tx.bulkDelRetry') : tn('tx.bulkDelConfirm', n)}
           </Button>
         </div>
       </div>

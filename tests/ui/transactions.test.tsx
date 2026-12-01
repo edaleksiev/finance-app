@@ -677,7 +677,7 @@ describe('Transactions bulk fixes', () => {
     enter();
     fireEvent.click(box('a1'));
     fireEvent.click(screen.getByRole('button', { name: 'Delete selected' }));
-    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Delete 1 items' }));
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Delete 1 item' }));
     await within(screen.getByRole('dialog')).findByRole('alert');
     fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Cancel' }));
     fireEvent.click(screen.getByRole('button', { name: 'Delete selected' }));
@@ -694,7 +694,8 @@ describe('Transactions bulk fixes', () => {
     fireEvent.click(box('o1'));
     fireEvent.click(screen.getByRole('button', { name: 'Delete selected' }));
     const txt = screen.getByRole('dialog').textContent ?? '';
-    expect(txt).toContain('1 items will be deleted');
+    expect(txt).toContain('2 items will be deleted'); // the hidden linked leg counts too
+    expect(screen.getByRole('dialog').querySelector('button.danger')?.textContent).toBe('Delete 2 items');
     expect(txt).toContain('+1 linked transfer legs in other spaces will also be deleted: Space 2');
     expect(txt).toContain('Space 1: 1');
     expect(txt).toContain('Space 2: 1');
@@ -714,5 +715,18 @@ describe('Transactions bulk fixes', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
     await new Promise((r) => setTimeout(r, 0));
     expect(calls.length).toBe(0);
+  });
+
+  it('a category chosen earlier does not come back when the selection returns to its space', () => {
+    const { engine } = two();
+    view(engine, s12());
+    enter();
+    fireEvent.click(box('a1'));
+    fireEvent.change(screen.getByLabelText('Set category'), { target: { value: 'c1' } });
+    fireEvent.click(box('a1'));
+    fireEvent.click(box('b1'));
+    fireEvent.click(box('b1'));
+    fireEvent.click(box('a1'));
+    expect((screen.getByLabelText('Set category') as HTMLSelectElement).value).toBe('');
   });
 });
