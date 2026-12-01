@@ -448,3 +448,192 @@ describe('Recurring', () => {
     expect(screen.getByText("Creates this many new payment records. If you already entered the payments as transactions, leave 0 and use 'Link existing payments' afterwards.")).toBeTruthy();
   });
 });
+
+describe('loan edit and delete', () => {
+  const loan = { name: 'Debt 1', currency: 'USD', total: 40000, installment: 10000, count: 4, firstDue: '2026-09-20', dueDay: 20, note: 'Car' };
+  const edSeed = (extra: ReturnType<typeof put>[] = [], d: Record<string, unknown> = loan) =>
+    fakeEngine({
+      s1: [
+        ...base(),
+        put('debt', 'd1', d),
+        put('recurring', 'r1', { name: 'Debt 1 monthly', kind: 'expense', amount: 10000, currency: 'USD', dayOfMonth: 20, fromPeriod: '2026-09', toPeriod: '2026-12', debtId: 'd1' }),
+        put('tx', 'p1', { kind: 'expense', date: '2026-09-20', amount: 10000, currency: 'USD', enteredBy: 'u1', debtId: 'd1', recurringId: 'r1', recurringPeriod: '2026-09', categoryId: 'c1' }),
+        put('tx', 'p2', { kind: 'expense', date: '2026-10-20', amount: 10000, currency: 'USD', enteredBy: 'u1', debtId: 'd1' }),
+        put('tx', 'p3', { kind: 'expense', date: '2026-11-02', amount: 9000, currency: 'EUR', enteredBy: 'u1', debtId: 'd1' }),
+        put('debt', 'd2', { name: 'Debt 2', currency: 'USD', total: 1000, installment: 100, count: 10, firstDue: '2026-09-20', dueDay: 20 }),
+        put('tx', 'o1', { kind: 'expense', date: '2026-11-04', amount: 100, currency: 'USD', enteredBy: 'u1', debtId: 'd2' }),
+        ...extra,
+      ],
+    });
+  const show = (f: ReturnType<typeof edSeed>, id = 'd1') => render(<Debts spaceId="s1" engine={f.engine} session={session(['s1'])} debtId={id} />);
+  const openEdit = () => {
+    fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
+    return screen.getByRole('dialog', { name: 'Edit loan' });
+  };
+  const set = (dlg: HTMLElement, label: string, v: string) => fireEvent.input(within(dlg).getByLabelText(label), { target: { value: v } });
+
+  it('edit is prefilled and patches only the changed fields; payments are not touched', async () => {
+    const f = edSeed();
+    show(f);
+    const dlg = openEdit();
+    expect((within(dlg).getByLabelText('Name') as HTMLInputElement).value).toBe('Debt 1');
+    expect((within(dlg).getByLabelText('Installment amount') as HTMLInputElement).value).toBe('100,00');
+    expect((within(dlg).getByLabelText('Number of installments') as HTMLInputElement).value).toBe('4');
+    expect((within(dlg).getByLabelText('Due day of month') as HTMLInputElement).value).toBe('20');
+    expect(within(dlg).queryByLabelText('Currency')).toBeNull(); // payments exist: currency is fixed
+    set(dlg, 'Name', ' Debt 1b ');
+    set(dlg, 'Installment amount', '120');
+    set(dlg, 'Due day of month', '25');
+    fireEvent.click(within(dlg).getByRole('button', { name: 'Save changes' }));
+    await waitFor(() => expect(f.calls).toHaveLength(1));
+    expect(f.calls[0].e).toEqual({ op: 'patch', type: 'debt', key: 'd1', data: { name: 'Debt 1b', installment: 12000, dueDay: 25 } });
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(screen.getByRole('heading', { name: 'Debt 1b' })).toBeTruthy();
+  });
+
+  it('clearing the note writes the whole loan without it (a patch cannot remove a field)', async () => {
+    const f = edSeed([], { ...loan, closed: true });
+    show(f);
+    const dlg = openEdit();
+    set(dlg, 'Note', '  ');
+    fireEvent.click(within(dlg).getByRole('button', { name: 'Save changes' }));
+    await waitFor(() => expect(f.calls).toHaveLength(1));
+    expect(f.calls[0].e).toEqual({
+      op: 'put', type: 'debt', key: 'd1',
+      data: { name: 'Debt 1', currency: 'USD', total: 40000, installment: 10000, count: 4, firstDue: '2026-09-20', dueDay: 20, closed: true },
+    });
+  });
+
+  it('nothing changed: saving writes nothing and closes', async () => {
+    const f = edSeed();
+    show(f);
+    fireEvent.click(within(openEdit()).getByRole('button', { name: 'Save changes' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(f.calls).toHaveLength(0);
+  });
+
+  it.each([
+    ['Total amount', '0'],
+    ['Installment amount', 'abc'],
+    ['Number of installments', '0'],
+    ['First due date', '1999-09-20'],
+    ['First due date', '2026-02-31'],
+    ['Due day of month', '32'],
+    ['Name', '  '],
+  ])('edit rejects %s = %j and writes nothing', (label, v) => {
+    const f = edSeed();
+    show(f);
+    const dlg = openEdit();
+    set(dlg, label, v);
+    fireEvent.click(within(dlg).getByRole('button', { name: 'Save changes' }));
+    expect(within(dlg).getByRole('alert').textContent).toBe('Check the name, amounts, count, dates and day.');
+    expect(f.calls).toHaveLength(0);
+  });
+
+  it('a count lower than the linked payments warns but saves', async () => {
+    const f = edSeed();
+    show(f);
+    const dlg = openEdit();
+    set(dlg, 'Number of installments', '2');
+    expect(within(dlg).getByText('This loan already has 3 linked payments, more than the new number of installments. Saving is allowed.')).toBeTruthy();
+    fireEvent.click(within(dlg).getByRole('button', { name: 'Save changes' }));
+    await waitFor(() => expect(f.calls).toHaveLength(1));
+    expect(f.calls[0].e).toMatchObject({ op: 'patch', data: { count: 2 } });
+  });
+
+  it('currency can change while the loan has no payments and no recurring items', async () => {
+    const f = fakeEngine({ s1: [...base(), put('debt', 'd1', loan)] });
+    show(f);
+    const dlg = openEdit();
+    fireEvent.change(within(dlg).getByLabelText('Currency'), { target: { value: 'EUR' } });
+    fireEvent.click(within(dlg).getByRole('button', { name: 'Save changes' }));
+    await waitFor(() => expect(f.calls).toHaveLength(1));
+    expect(f.calls[0].e).toEqual({ op: 'patch', type: 'debt', key: 'd1', data: { currency: 'EUR' } });
+  });
+
+  it('a closed loan can be reopened', async () => {
+    const f = edSeed([], { ...loan, closed: true });
+    show(f);
+    expect(screen.queryByRole('button', { name: 'Close debt' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Reopen' }));
+    await waitFor(() => expect(f.calls).toHaveLength(1));
+    expect(f.calls[0].e).toEqual({ op: 'patch', type: 'debt', key: 'd1', data: { closed: false } });
+    expect(await screen.findByRole('button', { name: 'Close debt' })).toBeTruthy();
+  });
+
+  const openDel = () => {
+    fireEvent.click(screen.getByRole('button', { name: 'Delete loan' }));
+    return screen.getByRole('dialog', { name: 'Delete loan' });
+  };
+  const confirmName = (dlg: HTMLElement, v: string) => fireEvent.input(within(dlg).getByLabelText('Type the loan name to confirm: Debt 1'), { target: { value: v } });
+
+  it('delete dialog: counts, per-currency totals, recurring names, name check; keep is the default', async () => {
+    location.hash = '#/s/s1/debts?id=d1';
+    const f = edSeed();
+    show(f);
+    const dlg = openDel();
+    expect(within(dlg).getByText('3 payments are linked to this loan')).toBeTruthy();
+    expect(within(dlg).getByText('200,00 USD')).toBeTruthy();
+    expect(within(dlg).getByText('90,00 €')).toBeTruthy();
+    expect(within(dlg).getByText('Debt 1 monthly')).toBeTruthy();
+    expect(within(dlg).getByRole('link', { name: 'Download a backup first' }).getAttribute('href')).toBe('#/settings');
+    expect((within(dlg).getByLabelText('Keep the payments as normal expenses') as HTMLInputElement).checked).toBe(true);
+    const del = within(dlg).getByRole('button', { name: 'Delete loan' }) as HTMLButtonElement;
+    expect(del.disabled).toBe(true);
+    confirmName(dlg, 'debt 1');
+    expect(del.disabled).toBe(true);
+    confirmName(dlg, '  Debt 1 ');
+    expect(del.disabled).toBe(false);
+    fireEvent.click(del);
+    await waitFor(() => expect(location.hash).toBe('#/s/s1/debts'));
+    expect(f.calls.map((c) => [c.e.op, c.e.type, c.e.key])).toEqual([
+      ['put', 'tx', 'p1'], ['put', 'tx', 'p2'], ['put', 'tx', 'p3'], ['put', 'recurring', 'r1'], ['del', 'debt', 'd1'],
+    ]);
+    const st = f.engine.state('s1');
+    expect(Object.values(st.tx).filter((x) => x.debtId)).toEqual([expect.objectContaining({ id: 'o1', debtId: 'd2' })]);
+    expect(Object.keys(st.tx)).toHaveLength(4);
+    expect(st.recurring.r1).not.toHaveProperty('debtId');
+  });
+
+  it('delete with "delete the payments too", after a failure midway a retry finishes', async () => {
+    location.hash = '#/s/s1/debts?id=d1';
+    const f = edSeed();
+    f.failAttempts(2);
+    show(f);
+    const dlg = openDel();
+    fireEvent.click(within(dlg).getByLabelText('Delete the payments too'));
+    confirmName(dlg, 'Debt 1');
+    fireEvent.click(within(dlg).getByRole('button', { name: 'Delete loan' }));
+    expect(await within(dlg).findByRole('alert')).toBeTruthy();
+    expect(within(dlg).getByRole('alert').textContent).toBe('Stopped after 1 of 5 steps because of an error. Nothing is lost: try again to continue.');
+    expect(location.hash).toBe('#/s/s1/debts?id=d1');
+    expect((within(dlg).getByLabelText('Keep the payments as normal expenses') as HTMLInputElement).disabled).toBe(true);
+    fireEvent.click(within(dlg).getByRole('button', { name: 'Try again' }));
+    await waitFor(() => expect(location.hash).toBe('#/s/s1/debts'));
+    expect(f.calls.map((c) => [c.e.op, c.e.key])).toEqual([['del', 'p1'], ['del', 'p2'], ['del', 'p3'], ['put', 'r1'], ['del', 'd1']]);
+    const st = f.engine.state('s1');
+    expect(Object.keys(st.tx).sort()).toEqual(['o1']);
+    expect(st.debt.d2).toBeTruthy();
+  });
+
+  it('while deleting the dialog cannot be dismissed and shows progress', async () => {
+    const f = edSeed();
+    let release!: () => void;
+    const rec = f.engine.record;
+    f.engine.record = async (s, e) => {
+      await new Promise<void>((r) => (release = r));
+      return rec(s, e);
+    };
+    show(f);
+    const dlg = openDel();
+    confirmName(dlg, 'Debt 1');
+    fireEvent.click(within(dlg).getByRole('button', { name: 'Delete loan' }));
+    expect(await within(dlg).findByText('Working: 0 of 5 steps done...')).toBeTruthy();
+    expect((within(dlg).getByRole('button', { name: 'Cancel' }) as HTMLButtonElement).disabled).toBe(true);
+    expect(within(dlg).queryByRole('button', { name: /close/i })).toBeNull();
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(screen.getByRole('dialog', { name: 'Delete loan' })).toBeTruthy();
+    release();
+    expect(await within(dlg).findByText('Working: 1 of 5 steps done...')).toBeTruthy();
+  });
+});

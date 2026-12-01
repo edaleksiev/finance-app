@@ -1095,3 +1095,16 @@
 .dlp-empty, .dlp-capped, .dlp-progress { margin: 0; color: var(--muted); font-size: var(--fs-14); }
 .dlp-warn { margin: 0; padding: 10px 12px; border-radius: 12px; border: 1px solid color-mix(in srgb, var(--gold) 55%, var(--line)); background: color-mix(in srgb, var(--gold) 8%, var(--card)); font-size: var(--fs-14); }
 .dlp .mg-actions { margin-top: 4px; }
+
+/* Loan edit and delete (loan detail) */
+.dle { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.dle .mg-actions { margin-top: 4px; }
+.dle-hint { margin: 0; color: var(--muted); font-size: var(--fs-14); }
+.dld { display: grid; gap: 14px; min-width: 0; }
+.dld p, .dld ul { margin: 0; }
+.dld-n { font-weight: 700; font-size: var(--fs-16, 16px); }
+.dld-label { font-size: var(--fs-12); font-weight: 600; color: var(--muted); margin-bottom: 4px !important; }
+.dld-list { padding-left: 18px; display: grid; gap: 2px; overflow-wrap: anywhere; }
+.dld-modes .mg-check { margin-top: 0; }
+.dld-modes .mg-check span { overflow-wrap: anywhere; }
+.dld .field label > span { overflow-wrap: anywhere; }

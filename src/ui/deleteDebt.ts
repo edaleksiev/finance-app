@@ -1,0 +1,62 @@
+import { unlinkedRecord } from '../domain/debtLink';
+import type { Event, ID } from '../domain/types';
+import type { ScreenEngine } from './ctx';
+
+export type DeleteDebtMode = 'keep' | 'delete';
+
+type Step = { op: Event['op']; type: 'tx' | 'recurring' | 'debt'; key: ID };
+
+/** The work still to do for deleting `debtId`, read from the current state: payments, then recurring items, then the loan. */
+function plan(engine: ScreenEngine, spaceId: ID, debtId: ID, mode: DeleteDebtMode): Step[] {
+  const s = engine.state(spaceId);
+  const byId = (a: { id: ID }, b: { id: ID }) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+  return [
+    ...Object.values(s.tx).filter((x) => x.debtId === debtId).sort(byId).map((x): Step => ({ op: mode === 'keep' ? 'put' : 'del', type: 'tx', key: x.id })),
+    ...Object.values(s.recurring).filter((r) => r.debtId === debtId).sort(byId).map((r): Step => ({ op: 'put', type: 'recurring', key: r.id })),
+    ...(s.debt[debtId] ? [{ op: 'del', type: 'debt', key: debtId } as Step] : []),
+  ];
+}
+
+/**
+ * Deletes a loan safely. In order: each payment (a transaction with this `debtId`) is either kept as a normal expense
+ * (`put` without `debtId` and without the link to this loan's recurring item: a patch cannot remove fields) or deleted;
+ * each recurring item of the loan is kept as a normal one (`put` without `debtId`); the loan itself goes last.
+ * Stops at the first failure (`failedAt` = index of the failed step). Calling it again recomputes the remaining work
+ * from the current state, so a retry continues where the last run stopped and never repeats a finished step.
+ */
+export async function deleteDebt(
+  engine: ScreenEngine,
+  spaceId: ID,
+  debtId: ID,
+  mode: DeleteDebtMode,
+  onProgress?: (done: number, total: number) => void,
+): Promise<{ done: number; total: number; failedAt: number | null }> {
+  const steps = plan(engine, spaceId, debtId, mode);
+  let done = 0;
+  for (let i = 0; i < steps.length; i++) {
+    const st = steps[i];
+    try {
+      const s = engine.state(spaceId); // fresh: the record may have changed since the plan was made
+      if (st.type === 'tx') {
+        const tx = s.tx[st.key];
+        if (tx && tx.debtId === debtId) {
+          if (st.op === 'del') await engine.record(spaceId, { op: 'del', type: 'tx', key: st.key });
+          else await engine.record(spaceId, { op: 'put', type: 'tx', key: st.key, data: unlinkedRecord(s, tx, debtId) });
+        }
+      } else if (st.type === 'recurring') {
+        const rec = s.recurring[st.key];
+        if (rec && rec.debtId === debtId) {
+          const { id: _id, debtId: _d, ...data } = rec;
+          await engine.record(spaceId, { op: 'put', type: 'recurring', key: st.key, data });
+        }
+      } else if (s.debt[debtId]) {
+        await engine.record(spaceId, { op: 'del', type: 'debt', key: debtId });
+      }
+    } catch {
+      return { done, total: steps.length, failedAt: i };
+    }
+    done++;
+    onProgress?.(done, steps.length);
+  }
+  return { done, total: steps.length, failedAt: null };
+}

@@ -7,6 +7,7 @@ import { backfillPayments, debtProgress, scheduleDates } from '../../domain/debt
 import type { Debt, ID, SpaceState } from '../../domain/types';
 import { debtRecurringLink, unlinkedRecord } from '../../domain/debtLink';
 import { DebtLinkPicker } from './DebtLinkPicker';
+import { DebtDeleteDialog, DebtEditDialog } from './DebtEdit';
 import { t } from '../../i18n';
 import { AmountInput, CurrencySelect, plainAmount } from '../components/Amount';
 import { parseInt10, useSaver, validDate } from '../components/forms';
@@ -220,6 +221,8 @@ function DebtDetail(p: { ctx: C; spaceId: ID; state: SpaceState; debtId: ID; bas
   const [confirmId, setConfirmId] = useState<ID>('');
   const [unlinkId, setUnlinkId] = useState<ID>('');
   const [linkOpen, setLinkOpen] = useState(false);
+  const [editOpen, setEditOpen] = useState(false);
+  const [delOpen, setDelOpen] = useState(false);
   const [tried, setTried] = useState(false);
   const fmt = (v: number, c: string) => formatAmount(v, c, numberFormat);
   if (!debt)
@@ -256,7 +259,8 @@ function DebtDetail(p: { ctx: C; spaceId: ID; state: SpaceState; debtId: ID; bas
     if (!tx) return;
     if (await saver.run(() => engine.record(p.spaceId, { op: 'put', type: 'tx', key: id, data: unlinkedRecord(state, tx, debt.id) }).then(() => undefined))) setUnlinkId('');
   };
-  const close = () => saver.run(() => engine.record(p.spaceId, { op: 'patch', type: 'debt', key: debt.id, data: { closed: true } }).then(() => undefined));
+  // a patch can set `closed: false`: reopening needs no put
+  const setClosed = (closed: boolean) => saver.run(() => engine.record(p.spaceId, { op: 'patch', type: 'debt', key: debt.id, data: { closed } }).then(() => undefined));
 
   const pct = debt.total > 0 ? Math.min(100, Math.round((pr.paidAmount / debt.total) * 100)) : 0;
   return (
@@ -275,9 +279,13 @@ function DebtDetail(p: { ctx: C; spaceId: ID; state: SpaceState; debtId: ID; bas
             <Icon name="chevronLeft" />
             {t('debt.allDebts')}
           </a>
+          <Button variant="outline" onClick={() => setEditOpen(true)}>{t('debt.edit.open')}</Button>
           {!debt.closed ? (
-            <Button variant="outline" disabled={saver.busy} onClick={() => void close()}>{t('debt.close')}</Button>
-          ) : null}
+            <Button variant="outline" disabled={saver.busy} onClick={() => void setClosed(true)}>{t('debt.close')}</Button>
+          ) : (
+            <Button variant="outline" disabled={saver.busy} onClick={() => void setClosed(false)}>{t('debt.reopen')}</Button>
+          )}
+          <Button variant="outline" class="mg-danger-outline" onClick={() => setDelOpen(true)}>{t('debt.del.open')}</Button>
         </div>
       </div>
 
@@ -359,6 +367,8 @@ function DebtDetail(p: { ctx: C; spaceId: ID; state: SpaceState; debtId: ID; bas
         </Card>
       </div>
       <DebtLinkPicker open={linkOpen} onClose={() => setLinkOpen(false)} engine={engine} spaceId={p.spaceId} state={state} debt={debt} numberFormat={numberFormat} />
+      <DebtEditDialog open={editOpen} onClose={() => setEditOpen(false)} engine={engine} spaceId={p.spaceId} state={state} debt={debt} numberFormat={numberFormat} />
+      <DebtDeleteDialog open={delOpen} onClose={() => setDelOpen(false)} engine={engine} spaceId={p.spaceId} state={state} debt={debt} numberFormat={numberFormat} listHref={`${p.base}/debts`} />
     </div>
   );
 }

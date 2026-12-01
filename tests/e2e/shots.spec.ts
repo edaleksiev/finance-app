@@ -48,7 +48,7 @@ const routes = args.filter((r) => !r.startsWith('auth:') && !r.startsWith('ui:')
  * `ui:invite` (admin): the invite dialog (Reset password for the seeded member) at desktop, tablet-narrow and iphone.
  * `ui:rowimport` (admin): the Import screen with an invented transaction list (built at run time in a temp dir, never committed): kind switch, category mapping and preview, at every viewport.
  * `ui:overlays` (both roles): the More sheet (iphone), the profile menu after a refresh (desktop, tablet-narrow, iphone), the add form as a modal (desktop) and as a sheet (iphone), and a
- * Transactions row menu (tablet-narrow), and (admin) the loan's link-existing-payments picker (desktop, iphone), each checked for overflow and accessibility while open.
+ * Transactions row menu (tablet-narrow), and (admin) the loan's link-existing-payments picker, edit form and delete dialog (desktop, iphone), each checked for overflow and accessibility while open.
  */
 const uiStates = args.filter((r) => r.startsWith('ui:'));
 const authRoutes = args.filter((r) => r.startsWith('auth:'));
@@ -415,6 +415,19 @@ async function main(): Promise<void> {
               if ((await boxes.count()) < 2) throw new Error('ui:overlays debt-link-picker: expected unlinked expenses in the seed');
               await boxes.nth(0).check();
               await boxes.nth(1).check();
+            }, esc);
+            // the loan's edit form, and its delete dialog with the name typed (nothing is deleted: closed with Escape)
+            await open(vp, `#/s/${encodeURIComponent(ids.main)}/debts?id=${encodeURIComponent(ids.debt)}`, 'debt-edit', async () => {
+              await page.getByRole('button', { name: 'Edit', exact: true }).click();
+              await page.getByRole('dialog', { name: 'Edit loan' }).waitFor();
+            }, esc);
+            await open(vp, `#/s/${encodeURIComponent(ids.main)}/debts?id=${encodeURIComponent(ids.debt)}`, 'debt-delete', async () => {
+              const name = (await page.locator('.dash-title').first().textContent())?.trim() ?? '';
+              await page.getByRole('button', { name: 'Delete loan' }).click();
+              const dlg = page.getByRole('dialog', { name: 'Delete loan' });
+              await dlg.waitFor();
+              await dlg.getByRole('textbox').fill(name);
+              if (await dlg.getByRole('button', { name: 'Delete loan' }).isDisabled()) throw new Error('ui:overlays debt-delete: the typed name did not enable Delete');
             }, esc);
           }
         }
